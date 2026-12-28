@@ -1,0 +1,4280 @@
+//! The kit's own catalog of parts: every part of the core with its specimens in all states. The
+//! reference sheets of the crate (`golden/`) are drawn from it on the kit's samples; a part without
+//! a row here turns `every_part_has_a_row` red. The words in the specimens are the tests' own: the
+//! kit itself has none.
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "specimens take sample colours, as an application would"
+)]
+
+use iced::widget::{column, container, row, text};
+use iced::{Color, Element, Length, Size, Theme};
+
+use crate::icon::Icon as Glyph;
+use crate::parts::{self, *};
+use crate::state::{self, Tone};
+
+/// The height of a tall meter, as in a master strip.
+const MASTER_METER_H: f32 = 80.0;
+use crate::scheme as look;
+use crate::theme;
+use crate::*;
+
+/// One specimen: a part in one state. `row` — which part of a group, `state` — the column.
+pub struct Specimen {
+    pub row: &'static str,
+    pub state: String,
+    pub view: Element<'static, ()>,
+}
+
+/// Colours the specimens light with (a lit cell, a knob arc), set as the catalog's own variables:
+/// the kit has no colours of meaning for them, so its tests use the application mechanism too.
+pub const DEMO: [look::AppToken; 5] = [
+    look::AppToken::surface("demo-1"),
+    look::AppToken::surface("demo-2"),
+    look::AppToken::surface("demo-3"),
+    look::AppToken::surface("demo-4"),
+    look::AppToken::surface("demo-5"),
+];
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the catalog's own colours are data of its palette"
+)]
+pub(crate) const DEMO_DARK: [iced::Color; 5] = [
+    iced::Color::from_rgb8(0xc6, 0xd4, 0x7e),
+    iced::Color::from_rgb8(0x5f, 0xc9, 0xe0),
+    iced::Color::from_rgb8(0xb9, 0x96, 0xf0),
+    iced::Color::from_rgb8(0xf0, 0x8f, 0xb4),
+    iced::Color::from_rgb8(0x9f, 0xb0, 0xcc),
+];
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the catalog's own colours are data of its palette"
+)]
+pub(crate) const DEMO_LIGHT: [iced::Color; 5] = [
+    iced::Color::from_rgb8(0x74, 0x85, 0x24),
+    iced::Color::from_rgb8(0x14, 0x8c, 0xac),
+    iced::Color::from_rgb8(0x80, 0x58, 0xce),
+    iced::Color::from_rgb8(0xcc, 0x48, 0x80),
+    iced::Color::from_rgb8(0x5c, 0x70, 0x94),
+];
+
+pub(crate) fn demo_colors(colours: [iced::Color; 5]) -> look::AppColors {
+    let mut table = look::AppColors::EMPTY;
+    for (token, colour) in DEMO.into_iter().zip(colours) {
+        table = table.with(token, colour);
+    }
+    table
+}
+
+/// Demo colour `k` (cycling through five) of the current look; the dark one where the look was not
+/// built from a test sample.
+pub fn demo(k: usize) -> iced::Color {
+    let k = k % DEMO.len();
+    look::with(|look| look.app.get(DEMO[k]).unwrap_or(DEMO_DARK[k]))
+}
+
+/// A part for the catalog.
+pub struct Part {
+    /// The name of its file, `parts/<name>.rs`, when it has one.
+    pub name: &'static str,
+    /// The cell of a specimen on the sheet, logical pixels.
+    pub cell: (f32, f32),
+    /// What the sheet lies on.
+    pub ground: Ground,
+    pub specimens: fn() -> Vec<Specimen>,
+}
+
+/// The ground of a sheet: what the part lies on in a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    Panel,
+    Base,
+}
+
+pub const CATALOG: &[Part] = &[
+    Part {
+        name: "island",
+        cell: (172.0, 84.0),
+        ground: Ground::Base,
+        specimens: island,
+    },
+    Part {
+        name: "light",
+        // At Glow 200 % the halo reaches about 40 px past the button edges.
+        cell: (120.0, 112.0),
+        ground: Ground::Base,
+        specimens: light,
+    },
+    Part {
+        name: "key",
+        // A 30 button plus about 40 px of halo at Glow 200 %; the tray is 100 × 36.
+        cell: (120.0, 112.0),
+        ground: Ground::Base,
+        specimens: keys,
+    },
+    Part {
+        name: "keytray",
+        cell: (120.0, 112.0),
+        ground: Ground::Base,
+        specimens: key_trays,
+    },
+    Part {
+        name: "knob",
+        // A 46 knob plus about 12 px of arc light at Glow 200 %.
+        cell: (84.0, 84.0),
+        ground: Ground::Base,
+        specimens: knobs,
+    },
+    Part {
+        name: "knobs",
+        // A panel's width: a row of main knobs with their words, or a grid of two lines.
+        cell: (340.0, 150.0),
+        ground: Ground::Panel,
+        specimens: knob_sets,
+    },
+    Part {
+        name: "fader",
+        // The square of a knob and the light around the value.
+        cell: (84.0, 84.0),
+        ground: Ground::Base,
+        specimens: faders,
+    },
+    Part {
+        name: "dials",
+        // A panel's width: faders in a row, shared words above the cells, a sign, an empty place.
+        cell: (340.0, 200.0),
+        ground: Ground::Panel,
+        specimens: dial_sets,
+    },
+    Part {
+        name: "slider",
+        cell: (180.0, 36.0),
+        ground: Ground::Base,
+        specimens: sliders,
+    },
+    Part {
+        name: "controls",
+        cell: (112.0, 36.0),
+        ground: Ground::Panel,
+        specimens: controls,
+    },
+    Part {
+        name: "controls_slider",
+        cell: (152.0, 32.0),
+        ground: Ground::Panel,
+        specimens: control_sliders,
+    },
+    Part {
+        name: "controls_progress",
+        cell: (152.0, 28.0),
+        ground: Ground::Panel,
+        specimens: control_progress,
+    },
+    Part {
+        name: "name_field",
+        cell: (132.0, 40.0),
+        ground: Ground::Panel,
+        specimens: name_fields,
+    },
+    Part {
+        name: "link",
+        cell: (96.0, 36.0),
+        ground: Ground::Panel,
+        specimens: links,
+    },
+    Part {
+        name: "calm",
+        cell: (232.0, 48.0),
+        ground: Ground::Panel,
+        specimens: calms,
+    },
+    Part {
+        name: "card",
+        cell: (232.0, 64.0),
+        ground: Ground::Panel,
+        specimens: cards,
+    },
+    Part {
+        name: "check",
+        cell: (148.0, 32.0),
+        ground: Ground::Panel,
+        specimens: checks,
+    },
+    Part {
+        name: "chevron",
+        cell: (48.0, 32.0),
+        ground: Ground::Panel,
+        specimens: chevrons,
+    },
+    Part {
+        name: "scrollbar",
+        cell: (64.0, 84.0),
+        ground: Ground::Panel,
+        specimens: scrollbars,
+    },
+    Part {
+        name: "sash",
+        // A sash between two panels: at rest (only the gap), hovered, dragged.
+        cell: (120.0, 48.0),
+        ground: Ground::Base,
+        specimens: sashes,
+    },
+    Part {
+        name: "plot",
+        // A screen of 240 × 96 with lines and points.
+        cell: (240.0, 96.0),
+        ground: Ground::Panel,
+        specimens: plots,
+    },
+    Part {
+        name: "side_key",
+        // The keys of the panels at the sides of a window: rest, hover, pressed.
+        cell: (96.0, 116.0),
+        ground: Ground::Panel,
+        specimens: side_keys,
+    },
+    Part {
+        name: "hover",
+        // A name in its hover area: rest, hover, pressed, no action.
+        cell: (110.0, 32.0),
+        ground: Ground::Panel,
+        specimens: hover_areas,
+    },
+    Part {
+        name: "marker",
+        // A marker on a scale in a strip of 24 (family 1).
+        cell: (120.0, 40.0),
+        ground: Ground::Panel,
+        specimens: markers,
+    },
+    Part {
+        name: "lamp",
+        // A flat dot of 10 in its square of 20.
+        cell: (48.0, 32.0),
+        ground: Ground::Panel,
+        specimens: lamps,
+    },
+    Part {
+        name: "more",
+        // A quiet line under a panel's controls.
+        cell: (200.0, 32.0),
+        ground: Ground::Panel,
+        specimens: more_lines,
+    },
+    Part {
+        name: "device",
+        // A panel's width; all of a device: its head, a grid of two lines and "Less".
+        cell: (320.0, 230.0),
+        ground: Ground::Panel,
+        specimens: devices,
+    },
+    Part {
+        name: "sound_head",
+        // A panel's width; a tile of 32 and two lines.
+        cell: (320.0, 56.0),
+        ground: Ground::Panel,
+        specimens: sound_heads,
+    },
+    Part {
+        name: "palette",
+        // The palette window over a scrim: one list of found rows, and groups in two columns.
+        cell: (700.0, 400.0),
+        ground: Ground::Base,
+        specimens: palettes,
+    },
+    Part {
+        name: "spinner",
+        // A row spinner and a busy line, stopped at known places.
+        cell: (150.0, 28.0),
+        ground: Ground::Panel,
+        specimens: spinners,
+    },
+    Part {
+        name: "meter",
+        // A 25 × 26 bar and the 20 × 80 Master meter; the light stays inside the bars.
+        cell: (60.0, 100.0),
+        ground: Ground::Base,
+        specimens: meters,
+    },
+    Part {
+        name: "readout",
+        // The BAR · BEAT, RATE and TIME readouts (38 high) with room at the sides.
+        cell: (340.0, 52.0),
+        ground: Ground::Base,
+        specimens: readouts,
+    },
+    Part {
+        name: "top_bar",
+        // The top bar as one body: a bar 40 high and 900 wide, and the halo of lit keys at
+        // Glow 200 % above and below.
+        cell: (TOP_BAR_W + 16.0, 72.0),
+        ground: Ground::Base,
+        specimens: top_bars,
+    },
+    Part {
+        name: "tool_group",
+        // Editor header groups with a quiet caption: a row of four groups and the halo of lit
+        // keys at Glow 200 % above and below.
+        cell: (TOOL_GROUP_W + 16.0, 64.0),
+        ground: Ground::Base,
+        specimens: tool_groups,
+    },
+    Part {
+        name: "surface",
+        // A 140 × 64 surface plus room for shadow and glow.
+        cell: (196.0, 112.0),
+        ground: Ground::Base,
+        specimens: surfaces,
+    },
+    Part {
+        name: "screen",
+        // A plate of 200 × 88 with a screen or two in it.
+        cell: (232.0, 104.0),
+        ground: Ground::Base,
+        specimens: screens,
+    },
+    Part {
+        name: "tray",
+        cell: (172.0, 44.0),
+        ground: Ground::Base,
+        specimens: tray,
+    },
+    Part {
+        name: "sample",
+        cell: (120.0, 80.0),
+        ground: Ground::Panel,
+        specimens: samples,
+    },
+    Part {
+        name: "choice_card",
+        cell: (192.0, 60.0),
+        ground: Ground::Panel,
+        specimens: choice_cards,
+    },
+    Part {
+        name: "chips",
+        cell: (130.0, 40.0),
+        ground: Ground::Panel,
+        specimens: choice_chips,
+    },
+    Part {
+        name: "tab",
+        cell: (150.0, 40.0),
+        ground: Ground::Panel,
+        specimens: tab_parts,
+    },
+    Part {
+        name: "segment",
+        cell: (320.0, 44.0),
+        ground: Ground::Panel,
+        specimens: segments,
+    },
+    Part {
+        name: "word",
+        cell: (150.0, 40.0),
+        ground: Ground::Panel,
+        specimens: word_buttons,
+    },
+    Part {
+        name: "swatch_pick",
+        // Wider than a specimen with its ring by 8: the sheet squeezes the last column by that much.
+        cell: (52.0, 40.0),
+        ground: Ground::Panel,
+        specimens: swatch_picks,
+    },
+    Part {
+        name: "menu",
+        // An open box of 200 with room for a submenu beside it and for a long list under its caption.
+        cell: (424.0, 296.0),
+        ground: Ground::Panel,
+        specimens: menus,
+    },
+    Part {
+        name: "select",
+        // A closed list of 176 under its caption, and the open ones with their menus under them.
+        cell: (248.0, 168.0),
+        ground: Ground::Panel,
+        specimens: selects,
+    },
+    Part {
+        name: "list_row",
+        // A row of 240 under its caption.
+        cell: (264.0, 56.0),
+        ground: Ground::Panel,
+        specimens: list_rows,
+    },
+    Part {
+        name: "badge",
+        // A state line of 184 under its caption.
+        cell: (208.0, 64.0),
+        ground: Ground::Panel,
+        specimens: badges,
+    },
+    Part {
+        name: "dialog",
+        // A dialog of 320 with room for its shadow, under its caption.
+        cell: (376.0, 248.0),
+        ground: Ground::Base,
+        specimens: dialogs,
+    },
+    Part {
+        name: "float",
+        // A place of a program with a window over it, held by its right bottom corner.
+        cell: (288.0, 192.0),
+        ground: Ground::Panel,
+        specimens: floats,
+    },
+    Part {
+        name: "form_row",
+        // A name of 150 and a list of 176, with a note under them.
+        cell: (384.0, 96.0),
+        ground: Ground::Panel,
+        specimens: form_rows,
+    },
+    Part {
+        name: "fold",
+        // A head of 24 and a body of three lines, or three folds being reordered.
+        cell: (280.0, 168.0),
+        ground: Ground::Panel,
+        specimens: folds,
+    },
+    Part {
+        name: "divider",
+        // Two lines of words with the divider between them.
+        cell: (216.0, 80.0),
+        ground: Ground::Panel,
+        specimens: dividers,
+    },
+    Part {
+        name: "section",
+        // A section with its heading and a row under it; both levels together, as tall as seven rows.
+        cell: (292.0, 168.0),
+        ground: Ground::Panel,
+        specimens: sections,
+    },
+    Part {
+        name: "table",
+        // A header and three rows (rest, under the mouse, chosen), 480 and 260 wide.
+        cell: (500.0, 104.0),
+        ground: Ground::Panel,
+        specimens: tables,
+    },
+    Part {
+        name: "status",
+        // A one-point line and the window status strip.
+        cell: (172.0, 25.0),
+        ground: Ground::Base,
+        specimens: status,
+    },
+    Part {
+        name: "swatches",
+        cell: (84.0, 42.0),
+        ground: Ground::Base,
+        specimens: swatches,
+    },
+];
+
+/// Island states: rest and focused; with a title and empty.
+fn island() -> Vec<Specimen> {
+    let mut all = Vec::new();
+    for (row, titled) in [("Titled", true), ("Empty", false)] {
+        for (state, focused) in [("rest", false), ("focus", true)] {
+            let body: Element<'static, ()> = if titled {
+                let (head, mono, t1, t3) = look::with(|look| {
+                    (
+                        look.fonts.head_strong,
+                        look.fonts.mono,
+                        look.materials.t1,
+                        look.materials.t3,
+                    )
+                });
+                column![
+                    text("Documents")
+                        .font(head)
+                        .size(crate::standard::text(crate::standard::scale::TEXT_BASE))
+                        .color(t1),
+                    text("4 files")
+                        .font(mono)
+                        .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                        .color(t3),
+                ]
+                .spacing(4)
+                .into()
+            } else {
+                text("").into()
+            };
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: island::island_padded(body, focused, if titled { 12.0 } else { 0.0 }),
+            });
+        }
+    }
+    all
+}
+
+/// Light: a lit and a playing button, a lit step and its flash. They lie on an island (`raise`),
+/// as in a window.
+fn light() -> Vec<Specimen> {
+    use Glyph;
+    use parts::light::{on, playing, step};
+
+    let raise = island_ground();
+    let on_island = move |view: Element<'static, ()>| -> Element<'static, ()> {
+        container(view)
+            .center(Length::Fill)
+            .style(move |_: &Theme| container::Style {
+                background: raise.map(Into::into),
+                ..container::Style::default()
+            })
+            .into()
+    };
+    let pad = Size::new(40.0, 34.0);
+    vec![
+        Specimen {
+            row: "Key",
+            state: "lit".to_owned(),
+            view: on_island(on(Glyph::CHECK)),
+        },
+        Specimen {
+            row: "Key",
+            state: "playing / hit".to_owned(),
+            view: on_island(playing(Glyph::CHEVRON_RIGHT)),
+        },
+        Specimen {
+            row: "Step",
+            state: "lit".to_owned(),
+            view: on_island(step(pad, demo(0), false)),
+        },
+        Specimen {
+            row: "Step",
+            state: "playing / hit".to_owned(),
+            view: on_island(step(pad, demo(1), true)),
+        },
+    ]
+}
+
+/// Key buttons: the states of the `KEY · STATES` sample (each in its own tray, as in the sample)
+/// and the `TRAYS` trays. They lie on an island (`raise`).
+fn keys() -> Vec<Specimen> {
+    use Glyph;
+    use parts::key::key;
+
+    let raise = island_ground();
+    let on_island = move |view: Element<'static, ()>| -> Element<'static, ()> {
+        container(view)
+            .center(Length::Fill)
+            .style(move |_: &Theme| container::Style {
+                background: raise.map(Into::into),
+                ..container::Style::default()
+            })
+            .into()
+    };
+    let mut all = Vec::new();
+    // A row per tone, a column per state: every tone in every state, off and on.
+    for tone in Tone::ALL {
+        for (state, pose) in poses(true) {
+            let cap = key::<()>(Glyph::CHECK)
+                .tone(tone)
+                .checked(pose.checked())
+                .on_press(())
+                .status(pose.status());
+            let cap: Element<'static, ()> = cap.into();
+            all.push(Specimen {
+                row: tone_row("Key", tone),
+                state,
+                view: on_island(tray::keys([cap])),
+            });
+        }
+    }
+    // The narrow arrow of a key with choices, beside it as in a window.
+    for (state, pose) in poses(false) {
+        let arrow = parts::key::arrow::<()>().status(pose.status());
+        all.push(Specimen {
+            row: "Key · with an arrow",
+            state,
+            view: on_island(tray::keys([
+                key::<()>(Glyph::CHECK).on_press(()).into(),
+                arrow.into(),
+            ])),
+        });
+    }
+    // Keyboard focus: the kit's ring as a layer on top, the resting look under it.
+    all.push(Specimen {
+        row: tone_row("Key", Tone::Neutral),
+        state: "focus".to_owned(),
+        view: on_island(tray::keys([key::<()>(Glyph::CHECK)
+            .on_press(())
+            .focused()
+            .into()])),
+    });
+    all
+}
+
+/// The columns of a part's states: every [`Status`](state::Status), and with `checkable` the same
+/// again switched on (`:checked`).
+pub fn poses(checkable: bool) -> Vec<(String, state::Pseudo)> {
+    let mut out = Vec::new();
+    for checked in [false, true] {
+        if checked && !checkable {
+            break;
+        }
+        for status in state::Status::ALL {
+            let name = match (checked, status) {
+                (false, status) => status.name().to_owned(),
+                (true, state::Status::Rest) => "checked".to_owned(),
+                (true, status) => format!("checked + {}", status.name()),
+            };
+            out.push((name, state::Pseudo::new(status, checked)));
+        }
+    }
+    out
+}
+
+/// The row of a part in tone `tone`: the part's name alone for the neutral one.
+fn tone_row(part: &'static str, tone: Tone) -> &'static str {
+    // Rows are static names; a part has few tones, so they are spelled out.
+    match (part, tone) {
+        (part, Tone::Neutral) => part,
+        ("Key", Tone::Accent) => "Key · accent",
+        ("Key", Tone::Live) => "Key · live",
+        ("Key", Tone::Warning) => "Key · warning",
+        ("Key", Tone::Danger) => "Key · danger",
+        ("Word", Tone::Accent) => "Word · accent",
+        ("Word", Tone::Live) => "Word · live",
+        ("Word", Tone::Warning) => "Word · warning",
+        ("Word", Tone::Danger) => "Word · danger",
+        (part, _) => part,
+    }
+}
+
+/// A key that is off.
+const OFF: (bool, Tone) = (false, Tone::Neutral);
+/// A key that is on.
+const ON: (bool, Tone) = (true, Tone::Neutral);
+/// A key that is on in the `Live` tone.
+const LIVE: (bool, Tone) = (true, Tone::Live);
+/// A key that is off in the `Danger` tone: its icon is red.
+const RECORD: (bool, Tone) = (false, Tone::Danger);
+
+/// Trays with keys: the `TRAYS` sample.
+fn key_trays() -> Vec<Specimen> {
+    use Glyph;
+    use parts::key::key;
+
+    let raise = island_ground();
+    let group = move |keys: Vec<Element<'static, ()>>| -> Element<'static, ()> {
+        container(tray::keys(keys))
+            .center(Length::Fill)
+            .style(move |_: &Theme| container::Style {
+                background: raise.map(Into::into),
+                ..container::Style::default()
+            })
+            .into()
+    };
+    // A key that is off, on, or on in a tone.
+    let cap = |glyph: Glyph, (checked, tone): (bool, Tone)| -> Element<'static, ()> {
+        key::<()>(glyph)
+            .checked(checked)
+            .tone(tone)
+            .on_press(())
+            .into()
+    };
+    vec![
+        Specimen {
+            row: "Tray",
+            state: "top bar, playing".to_owned(),
+            view: group(vec![
+                cap(Glyph::CHEVRON_LEFT, OFF),
+                cap(Glyph::CHEVRON_RIGHT, LIVE),
+                cap(Glyph::CLOSE, RECORD),
+            ]),
+        },
+        Specimen {
+            row: "Tray",
+            state: "loop · metronome".to_owned(),
+            view: group(vec![cap(Glyph::CHECK, ON), cap(Glyph::CHEVRON_UP, OFF)]),
+        },
+        Specimen {
+            row: "Tray",
+            state: "part".to_owned(),
+            view: group(vec![
+                cap(Glyph::CHEVRON_RIGHT, OFF),
+                cap(Glyph::CHECK, OFF),
+                cap(Glyph::CLOSE, OFF),
+            ]),
+        },
+    ]
+}
+
+fn knobs() -> Vec<Specimen> {
+    use parts::knob::knob;
+
+    let colour = demo(1);
+    let mut out = Vec::new();
+    let rows = [
+        ("Knob", 0.62, 0.0, false),
+        ("Knob · pan", 0.80, 0.5, false),
+        ("Knob · small", 0.40, 0.0, true),
+        // Where the value does nothing: a knob that stands there, and one below a zero that is not
+        // in the middle (a gain from −60 to +12 dB).
+        ("Knob · at zero", 0.5, 0.5, false),
+        ("Knob · below zero", 0.6, 0.83, true),
+    ];
+    // With an action, as in a window, so the knob joins the Tab chain.
+    let make = |value: f32, origin: f32, small: bool| {
+        let mut one = knob::<()>(value, colour).on_change(|_| ()).origin(origin);
+        if small {
+            one = one.small();
+        }
+        one
+    };
+    for (row, value, origin, small) in rows {
+        for (state, pose) in poses(false) {
+            out.push(Specimen {
+                row,
+                state,
+                view: on_island(make(value, origin, small).status(pose.status()).into()),
+            });
+        }
+        out.push(Specimen {
+            row,
+            state: "focus".to_owned(),
+            view: on_island(make(value, origin, small).focused().into()),
+        });
+    }
+    out
+}
+
+fn faders() -> Vec<Specimen> {
+    use parts::fader::fader;
+
+    let mut out = Vec::new();
+    let rows = [
+        ("Fader", Some(0.62), false),
+        ("Fader · small", Some(0.40), true),
+        ("Fader · at zero", Some(0.0), false),
+        ("Fader · full", Some(1.0), true),
+        // The value has not come yet: the bare track.
+        ("Fader · unknown", None, false),
+    ];
+    let make = |value: Option<f32>, small: bool| {
+        let one = fader::<()>(value, demo(1)).on_change(|_| ());
+        if small { one.small() } else { one }
+    };
+    for (row, value, small) in rows {
+        // Without a value nothing happens to it.
+        let shown = if value.is_some() { 4 } else { 1 };
+        for (state, pose) in poses(false).into_iter().take(shown) {
+            out.push(Specimen {
+                row,
+                state,
+                view: on_island(make(value, small).status(pose.status()).into()),
+            });
+        }
+        if value.is_some() {
+            out.push(Specimen {
+                row,
+                state: "focus".to_owned(),
+                view: on_island(make(value, small).focused().into()),
+            });
+        }
+    }
+    out
+}
+
+fn sliders() -> Vec<Specimen> {
+    use parts::slider::slider;
+
+    let colour = demo(1);
+    let mut out = Vec::new();
+    // With an action, as in a window, so the slider joins the Tab chain; "focus" is the ring around.
+    for (row, value, bipolar) in [("Volume", 0.7, false), ("Pan", 0.3, true)] {
+        let states = poses(false)
+            .into_iter()
+            .map(|(state, pose)| (state, Some(pose.status())))
+            .chain([("focus".to_owned(), None)]);
+        for (state, status) in states {
+            let mut one = slider::<()>(value, colour).on_change(|_| ());
+            if bipolar {
+                one = one.bipolar();
+            }
+            let one = match status {
+                Some(status) => one.status(status),
+                None => one.focused(),
+            };
+            out.push(Specimen {
+                row,
+                state,
+                view: on_island(
+                    container(Element::from(one))
+                        .width(Length::Fixed(150.0))
+                        .into(),
+                ),
+            });
+        }
+    }
+    // A track of colours (`slider::track`): the scale end to end, no fill — at its start and end.
+    let stops =
+        crate::scheme::with(|look| vec![look.colors.accent, look.colors.live, look.colors.danger]);
+    for (state, value) in [("start", 0.0), ("end", 1.0)] {
+        out.push(Specimen {
+            row: "Track",
+            state: state.to_owned(),
+            view: on_island(
+                container(Element::from(
+                    slider::<()>(value, colour)
+                        .track(stops.clone())
+                        .on_change(|_| ()),
+                ))
+                .width(Length::Fixed(150.0))
+                .into(),
+            ),
+        });
+    }
+    out
+}
+
+/// Switch states: every state, off and on (`checked`); a switch has no pressed look of its own, so
+/// pressed shows as hover.
+fn controls() -> Vec<Specimen> {
+    use parts::controls::switch;
+    let mut out = Vec::new();
+    for (state, pose) in poses(true) {
+        let view: Element<'static, ()> = switch(pose.checked())
+            .on_toggle(|_| ())
+            .status(pose.status())
+            .into();
+        out.push(Specimen {
+            row: "Toggler",
+            state,
+            view: control_cell(view, 40.0),
+        });
+    }
+    out
+}
+
+/// Slider: every state; disabled has no look of its own in iced, so it shows at rest.
+fn control_sliders() -> Vec<Specimen> {
+    use iced::widget::slider::Status;
+    use parts::controls::slider;
+    let mut out = Vec::new();
+    for (state, pose) in poses(false) {
+        let status = match pose.status() {
+            state::Status::Hover => Status::Hovered,
+            state::Status::Pressed => Status::Dragged,
+            _ => Status::Active,
+        };
+        let one = slider(0.0..=1.0, 0.4, |_| ()).width(Length::Fill);
+        // Disabled: the slider's own state, not the rest look.
+        let view: Element<'static, ()> = if pose.status() == state::Status::Disabled {
+            one.disabled(true).into()
+        } else {
+            one.style(move |theme, _| theme::fader(theme, status))
+                .into()
+        };
+        out.push(Specimen {
+            row: "Slider",
+            state,
+            view: control_cell(view, 120.0),
+        });
+    }
+    out
+}
+
+/// Progress bar: 0, middle, full, in one column without states (it has none).
+fn control_progress() -> Vec<Specimen> {
+    use parts::controls::progress_bar;
+    [
+        ("Progress 0", 0.0),
+        ("Progress 50", 0.5),
+        ("Progress 100", 1.0),
+    ]
+    .into_iter()
+    .map(|(row, value)| Specimen {
+        row,
+        state: "rest".to_owned(),
+        view: control_cell(progress_bar(0.0..=1.0, value).into(), 120.0),
+    })
+    .collect()
+}
+
+/// In-place name field: `Live` has a selection-colored frame for the whole edit, `Field` is an
+/// ordinary field; the content and key rules are the same.
+fn name_fields() -> Vec<Specimen> {
+    use iced::widget::text_input::Status;
+    use parts::name_field;
+    // Pressed on a field is editing under the mouse; "focus" is editing.
+    let states: [(&str, Status); 5] = [
+        ("rest", Status::Active),
+        ("hover", Status::Hovered),
+        ("pressed", Status::Focused { is_hovered: true }),
+        ("disabled", Status::Disabled),
+        ("focus", Status::Focused { is_hovered: false }),
+    ];
+    let mut out = Vec::new();
+    for row in ["Live", "Field"] {
+        for (state, status) in states {
+            let field = name_field::input("Name", "Verse", "specimen", |_| (), ())
+                .width(Length::Fill)
+                .style(move |theme, _| match row {
+                    "Live" => name_field::live(theme, status),
+                    _ => theme::field(theme, status),
+                });
+            out.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: control_cell(field.into(), 100.0),
+            });
+        }
+    }
+    // Renamed in place (`name_field::rename`), at the rows' size and a title's: just opened (the
+    // name chosen), the caret in the middle, a long name scrolled to the caret at its end.
+    const LONG: &str = "Verse before the second chorus, the slower take";
+    for (row, title) in [("Rename", false), ("Rename · title", true)] {
+        for (state, words, caret) in [
+            ("edit · opened", "Verse", None),
+            ("edit · caret", "Verse", Some(3)),
+            ("edit · long", LONG, Some(LONG.len())),
+        ] {
+            let field = name_field::rename(words, "specimen", |_| (), (), ());
+            let mut field = match caret {
+                None => field.opened(),
+                Some(chars) => field.caret(chars),
+            };
+            if title {
+                field = field
+                    .text_size(crate::standard::scale::TEXT_BASE)
+                    .font(crate::theme::font_bold());
+            }
+            out.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: control_cell(field.into(), 100.0),
+            });
+        }
+    }
+    out
+}
+
+/// Link, bare button and chip button: rest, hovered, pressed, disabled.
+fn links() -> Vec<Specimen> {
+    use iced::widget::button::Status;
+    use parts::link::{bare, chip_style, link};
+    let states: [(&str, Status); 4] = [
+        ("rest", Status::Active),
+        ("hover", Status::Hovered),
+        ("pressed", Status::Pressed),
+        ("disabled", Status::Disabled),
+    ];
+    let mut out = Vec::new();
+    for row in ["Link", "Bare", "Chip"] {
+        for (state, status) in states {
+            let face: Element<'static, ()> = match row {
+                "Link" => parts::link::words(
+                    "Only here",
+                    crate::standard::text(crate::standard::scale::TEXT_SM),
+                    !matches!(status, Status::Disabled),
+                ),
+                "Bare" => text("★")
+                    .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                    .into(),
+                _ => text("AI off")
+                    .size(crate::standard::text(crate::standard::scale::TEXT_XS))
+                    .into(),
+            };
+            let padding: iced::Padding = match row {
+                "Link" => iced::Padding::ZERO,
+                "Bare" => [1.0, 3.0].into(),
+                _ => [1.0, 6.0].into(),
+            };
+            let view: Element<'static, ()> = iced::widget::button(face)
+                .padding(padding)
+                .style(move |theme, _| match row {
+                    "Link" => link(theme, status),
+                    "Bare" => bare(theme, status),
+                    _ => chip_style(crate::state::Tone::Neutral)(theme, status),
+                })
+                .on_press(())
+                .into();
+            out.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: container(view).center(Length::Fill).into(),
+            });
+        }
+    }
+    out
+}
+
+/// A calm trouble line: a line with words, one with words and an action, and a frame around any
+/// content.
+/// Card and well: the two plain plates a window lays its content on.
+fn cards() -> Vec<Specimen> {
+    let words = || text("Kick · kick_808.wav").size(crate::standard::scale::TEXT_SM);
+    let cases: [(&'static str, Element<'static, ()>); 2] = [
+        (
+            "Card",
+            parts::card::card(words())
+                .padding(crate::standard::scale::SPACE_2)
+                .width(Length::Fill)
+                .into(),
+        ),
+        (
+            "Well",
+            parts::card::well(words())
+                .padding(crate::standard::scale::SPACE_2)
+                .width(Length::Fill)
+                .into(),
+        ),
+    ];
+    cases
+        .into_iter()
+        .map(|(row, view)| Specimen {
+            row,
+            state: "rest".to_owned(),
+            view: container(container(view).width(Length::Fixed(200.0)))
+                .center(Length::Fill)
+                .into(),
+        })
+        .collect()
+}
+
+fn calms() -> Vec<Specimen> {
+    use parts::calm;
+    let cases: [(&'static str, Element<'static, ()>); 3] = [
+        ("Line", calm::line("Sound card lost".to_owned(), None)),
+        (
+            "Line + action",
+            calm::line("2 samples missing".to_owned(), Some(("Find…", ()))),
+        ),
+        (
+            "Framed",
+            calm::framed(
+                text("Any content").size(crate::standard::text(crate::standard::scale::TEXT_SM)),
+            ),
+        ),
+    ];
+    cases
+        .into_iter()
+        .map(|(row, view)| Specimen {
+            row,
+            state: "rest".to_owned(),
+            view: container(container(view).width(Length::Fixed(200.0)))
+                .center(Length::Fill)
+                .into(),
+        })
+        .collect()
+}
+
+fn checks() -> Vec<Specimen> {
+    use parts::check::check;
+    let mut out = Vec::new();
+    for (state, pose) in poses(true) {
+        out.push(Specimen {
+            row: "Check",
+            state,
+            view: container(check(pose.checked(), "Check", |_| ()).status(pose.status()))
+                .center_y(Length::Fill)
+                .padding([0, 8])
+                .into(),
+        });
+    }
+    // Keyboard focus: a ring around the checkbox with its caption.
+    out.push(Specimen {
+        row: "Check",
+        state: "focus".to_owned(),
+        view: container(check(false, "Check", |_| ()).focused())
+            .center_y(Length::Fill)
+            .padding([0, 8])
+            .into(),
+    });
+    out
+}
+
+/// Chevrons in the four directions, in each of the three text inks.
+fn chevrons() -> Vec<Specimen> {
+    use parts::chevron::{Way, chevron};
+    let mut out = Vec::new();
+    for (row, way) in [
+        ("Right", Way::Right),
+        ("Down", Way::Down),
+        ("Left", Way::Left),
+        ("Up", Way::Up),
+    ] {
+        for (state, ink) in [
+            ("t1", theme::text()),
+            ("t2", theme::text_dim()),
+            ("t3", theme::text_faint()),
+        ] {
+            out.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: container(chevron(way, ink)).center(Length::Fill).into(),
+            });
+        }
+    }
+    out
+}
+
+/// The kit's scrollbar: rest, hovered, dragged.
+fn scrollbars() -> Vec<Specimen> {
+    use iced::widget::scrollable::{Direction, Scrollbar};
+    use iced::widget::{scrollable, space};
+    use parts::scrollbar::{both, vertical};
+    use state::Status;
+
+    let states = [
+        ("rest", Status::Rest),
+        ("hover", Status::Hover),
+        ("drag", Status::Pressed),
+    ];
+    let mut out = Vec::new();
+    for (row, content) in [("Long list", 2000.0), ("Short list", 120.0)] {
+        for (state, status) in states {
+            let bar = vertical(
+                scrollable(space().width(Length::Fill).height(content))
+                    .direction(Direction::Vertical(Scrollbar::new()))
+                    .height(72.0),
+            )
+            .status(status);
+            out.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: container(container(Element::from(bar)).width(Length::Fixed(40.0)))
+                    .center(Length::Fill)
+                    .into(),
+            });
+        }
+    }
+    // "Over content": bright striped content lies under the bar; the bar column is empty, the gap
+    // and the ends show the sheet background.
+    for (state, status) in states {
+        let lit = look::with(|look| look.materials.sel);
+        let stripe = move |at: usize| -> Element<'static, ()> {
+            container(space().width(Length::Fill).height(Length::Fixed(8.0)))
+                .style(move |_: &Theme| container::Style {
+                    background: at.is_multiple_of(2).then_some(lit.into()),
+                    ..container::Style::default()
+                })
+                .into()
+        };
+        let bar = vertical(
+            scrollable(iced::widget::column((0..24).map(stripe)))
+                .direction(Direction::Vertical(Scrollbar::new()))
+                .width(Length::Fill)
+                .height(72.0),
+        )
+        .status(status);
+        out.push(Specimen {
+            row: "Over content",
+            state: state.to_owned(),
+            view: container(container(Element::from(bar)).width(Length::Fixed(52.0)))
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    // Both axes: each track is shorter by the thickness of the other, the corner is free.
+    for (state, status) in states {
+        let bar = both(
+            scrollable(space().width(400.0).height(300.0))
+                .direction(Direction::Both {
+                    vertical: Scrollbar::new(),
+                    horizontal: Scrollbar::new(),
+                })
+                .width(52.0)
+                .height(72.0),
+        )
+        .status(status);
+        out.push(Specimen {
+            row: "Both axes",
+            state: state.to_owned(),
+            view: container(bar).center(Length::Fill).into(),
+        });
+    }
+    out
+}
+
+/// The keys at the sides of a window: the left panel is hidden, the right one shown; at rest, under the
+/// mouse, held down.
+fn side_keys() -> Vec<Specimen> {
+    use crate::slide::Slide;
+    use parts::side_key::{Pose, key, posed};
+    [
+        ("rest", Pose::Rest),
+        ("hover", Pose::Hover),
+        ("pressed", Pose::Press),
+    ]
+    .into_iter()
+    .map(|(state, pose)| Specimen {
+        row: "Side key",
+        state: state.to_owned(),
+        view: posed(
+            iced::widget::Space::new()
+                .width(Length::Fill)
+                .height(Length::Fill),
+            key(Slide::still(false), ()),
+            key(Slide::still(true), ()),
+            pose,
+        ),
+    })
+    .collect()
+}
+
+/// A sash lying between two panels, across: at rest, under the mouse, dragged.
+fn sashes() -> Vec<Specimen> {
+    use parts::sash::{Pose, posed, sash};
+    [
+        ("rest", None),
+        ("hover", Some(Pose::Hover)),
+        ("pressed", Some(Pose::Dragged)),
+    ]
+    .into_iter()
+    .map(|(state, pose)| {
+        let gap: Element<'static, ()> = match pose {
+            Some(pose) => posed(true, pose),
+            None => sash(true, |_| ()),
+        };
+        Specimen {
+            row: "Sash",
+            state: state.to_owned(),
+            view: container(gap).center(Length::Fill).into(),
+        }
+    })
+    .collect()
+}
+
+/// A marker on a scale (family 1): named and an end without a name, at rest, under the mouse and
+/// dragged, in a strip of 24 as on the ribbon's ruler.
+fn markers() -> Vec<Specimen> {
+    use crate::canvas::marker::Marker;
+    use crate::state::Status;
+    use iced::widget::canvas::{self, Canvas, Frame, Geometry};
+
+    struct Strip {
+        words: &'static str,
+        status: Status,
+    }
+
+    impl canvas::Program<()> for Strip {
+        type State = ();
+
+        fn draw(
+            &self,
+            _: &(),
+            renderer: &iced::Renderer,
+            _: &iced::Theme,
+            bounds: iced::Rectangle,
+            _: iced::mouse::Cursor,
+        ) -> Vec<Geometry> {
+            let _canvas = crate::canvas::begin(bounds);
+            let mut frame = Frame::new(renderer, bounds.size());
+            Marker::new(12.0, 0.0, bounds.height, self.words)
+                .status(self.status)
+                .draw(&mut frame);
+            vec![frame.into_geometry()]
+        }
+    }
+
+    let mut all = Vec::new();
+    for (row, words) in [("Named", "Verse"), ("End", "")] {
+        for (state, held) in [
+            ("rest", Status::Rest),
+            ("hover", Status::Hover),
+            ("held", Status::Pressed),
+        ] {
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: container(
+                    Canvas::new(Strip {
+                        words,
+                        status: held,
+                    })
+                    .width(Length::Fill)
+                    .height(Length::Fixed(24.0)),
+                )
+                .center_y(Length::Fill)
+                .into(),
+            });
+        }
+    }
+    all
+}
+
+/// The lamp: off (a faint ring) and on in two colours, each at rest, under the mouse and pressed.
+fn lamps() -> Vec<Specimen> {
+    use parts::lamp::lamp;
+    use state::Status;
+    let at = |view: Element<'static, ()>| container(view).center(Length::Fill).into();
+    let mut all = Vec::new();
+    for (row, colour) in [("Lamp", demo(0)), ("Lamp · other colour", demo(2))] {
+        for on in [false, true] {
+            let word = if on { "on" } else { "off" };
+            for (suffix, status) in [
+                ("", Status::Rest),
+                (" + hover", Status::Hover),
+                (" + pressed", Status::Pressed),
+            ] {
+                all.push(Specimen {
+                    row,
+                    state: format!("{word}{suffix}"),
+                    view: at(lamp::<()>(on, colour).on_press(()).status(status).into()),
+                });
+            }
+        }
+    }
+    all
+}
+
+/// The hover area: a name in it at rest, under the mouse, pressed, and with no action.
+fn hover_areas() -> Vec<Specimen> {
+    use parts::hover::area;
+    use state::Status;
+    let name = || {
+        container(
+            text("Reverb")
+                .size(crate::standard::scale::TEXT_XS)
+                .color(crate::theme::text()),
+        )
+        .padding([4, 8])
+    };
+    let at = |view: Element<'static, ()>| container(view).center(Length::Fill).into();
+    [
+        ("rest", Status::Rest, false),
+        ("hover", Status::Hover, false),
+        ("pressed", Status::Pressed, false),
+        ("no action", Status::Hover, true),
+    ]
+    .into_iter()
+    .map(|(state, status, disabled)| Specimen {
+        row: "Area",
+        state: state.to_owned(),
+        view: at(area(name()).status(status).disabled(disabled).into()),
+    })
+    .collect()
+}
+
+/// "Show more" lines: closed ("3 more", arrow down) and open ("Less", arrow up), each at rest,
+/// under the mouse and pressed.
+fn more_lines() -> Vec<Specimen> {
+    use parts::chevron::Way;
+    let mut all = Vec::new();
+    for (row, words, way) in [("More", "3 more", Way::Down), ("Less", "Less", Way::Up)] {
+        for status in [
+            state::Status::Rest,
+            state::Status::Hover,
+            state::Status::Pressed,
+        ] {
+            all.push(Specimen {
+                row,
+                state: status.name().to_owned(),
+                view: container(parts::more::shown(words, way, (), status))
+                    .center_y(Length::Fill)
+                    .into(),
+            });
+        }
+    }
+    all
+}
+
+/// Devices: shut at rest, under the mouse (the remove key), pressed and off; open to the main knobs
+/// and to all of them; a plugin with its window key and a reduction bar; an instrument without
+/// settings (a head alone).
+fn devices() -> Vec<Specimen> {
+    devices_in(demo)
+}
+
+/// The same specimens in the colour `colour` of what they belong to (an application's catalog).
+fn devices_in(colour: fn(usize) -> Color) -> Vec<Specimen> {
+    use parts::device::{Level, device};
+    use parts::knob::knob;
+    use parts::knobs::{Cell, dial, knob_grid, knob_row};
+    use parts::lamp::lamp;
+    const WORDS: [(&str, f32, &str); 8] = [
+        ("Size", 0.6, "60 %"),
+        ("Depth", 0.6, "2.40 s"),
+        ("Mix", 0.25, "25 %"),
+        ("Tone", 0.5, "0.0 dB"),
+        ("Speed", 0.2, "120 ms"),
+        ("Gain", 0.6, "+3.5 dB"),
+        ("Width", 1.0, "100 %"),
+        ("Shape", 0.45, "45 %"),
+    ];
+    let one = move |k: usize, away: bool| {
+        let (name, value, words) = WORDS[k % WORDS.len()];
+        dial(knob::<()>(value, colour(1)).on_change(|_| ()), name, words).away(away)
+    };
+    let panel = move |level: Level, on: bool| {
+        device::<()>("Space", level)
+            .icon(Glyph::STAR)
+            .lamp(lamp(on, colour(1)).on_press(()))
+            .main(knob_row((0..3).map(move |k| one(k, !on))))
+            .all(knob_grid((0..8).map(move |k| Cell::from(one(k, !on)))))
+            .more("5 more", "Less")
+            .on_level(|_| ())
+            .on_remove(())
+            .away(!on)
+    };
+    let top = |view: Element<'static, ()>| container(view).align_top(Length::Fill).into();
+    let mut all = Vec::new();
+    for (state, status, on) in [
+        ("rest", None, true),
+        ("hover", Some(state::Status::Hover), true),
+        ("pressed", Some(state::Status::Pressed), true),
+        ("off", None, false),
+    ] {
+        let mut shut = panel(Level::Shut, on);
+        if let Some(status) = status {
+            shut = shut.status(status);
+        }
+        all.push(Specimen {
+            row: "Shut",
+            state: state.to_owned(),
+            view: top(shut.into()),
+        });
+    }
+    for (state, on) in [("rest", true), ("off", false)] {
+        all.push(Specimen {
+            row: "Main",
+            state: state.to_owned(),
+            view: top(panel(Level::Main, on).into()),
+        });
+    }
+    all.push(Specimen {
+        row: "All",
+        state: "rest".to_owned(),
+        view: top(panel(Level::All, true).into()),
+    });
+    let plugin = |status: Option<state::Status>| {
+        let mut d = device::<()>("Squeeze Pro", Level::Shut)
+            .icon(Glyph::FILTER)
+            .lamp(lamp(true, colour(1)).on_press(()))
+            .aside(parts::meter::reduction(-6.0))
+            .window(())
+            .main(knob_row((0..3).map(move |k| one(k, false))))
+            .on_level(|_| ())
+            .on_remove(());
+        if let Some(status) = status {
+            d = d.status(status);
+        }
+        top(d.into())
+    };
+    all.push(Specimen {
+        row: "Plugin, reduction",
+        state: "rest".to_owned(),
+        view: plugin(None),
+    });
+    all.push(Specimen {
+        row: "Plugin, reduction",
+        state: "hover".to_owned(),
+        view: plugin(Some(state::Status::Hover)),
+    });
+    let fallen = |level: Level, status: state::Status| {
+        device::<()>("Squeeze Pro", level)
+            .icon(Glyph::FILTER)
+            .lamp(lamp(false, colour(1)).on_press(()))
+            .trouble(Glyph::CLOSE, "Stopped")
+            .away(true)
+            .main(
+                row![
+                    parts::badge::badge("Stopped").tone(Tone::Danger).dot(),
+                    iced::widget::Space::new().width(Length::Fill),
+                    parts::word::word("Start again").on_press(()),
+                ]
+                .align_y(iced::Alignment::Center),
+            )
+            .on_level(|_| ())
+            .on_remove(())
+            .status(status)
+    };
+    for (row, level) in [
+        ("In trouble, shut", Level::Shut),
+        ("In trouble, open", Level::Main),
+    ] {
+        for (state, status) in [
+            ("rest", state::Status::Rest),
+            ("hover", state::Status::Hover),
+        ] {
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: top(fallen(level, status).into()),
+            });
+        }
+    }
+    all.push(Specimen {
+        row: "No settings",
+        state: "rest".to_owned(),
+        view: top(device::<()>("Plain voice", Level::Main)
+            .icon(Glyph::ADD)
+            .into()),
+    });
+    all
+}
+
+/// Sound heads: a sound with a preset at rest, under the mouse and pressed; a plugin with its
+/// window key; a sample without presets; a long name cut in the middle; a bus.
+fn sound_heads() -> Vec<Specimen> {
+    sound_heads_in(demo)
+}
+
+/// The same specimens in the colour `colour` of the sound (an application's catalog).
+fn sound_heads_in(colour: fn(usize) -> Color) -> Vec<Specimen> {
+    use parts::sound_head::sound_head;
+    let at = |view: Element<'static, ()>| container(view).center_y(Length::Fill).into();
+    let mut all = Vec::new();
+    for status in [
+        state::Status::Rest,
+        state::Status::Hover,
+        state::Status::Pressed,
+    ] {
+        all.push(Specimen {
+            row: "Preset",
+            state: status.name().to_owned(),
+            view: at(sound_head::<()>(Glyph::STAR, colour(1), "Bass")
+                .note("Deep sub")
+                .on_press(())
+                .steps((), ())
+                .status(status)
+                .into()),
+        });
+    }
+    all.push(Specimen {
+        row: "Plugin",
+        state: "rest".to_owned(),
+        view: at(sound_head::<()>(Glyph::FILTER, colour(2), "Lead")
+            .note("Glass lead")
+            .on_press(())
+            .steps((), ())
+            .window(())
+            .into()),
+    });
+    all.push(Specimen {
+        row: "No presets",
+        state: "rest".to_owned(),
+        view: at(sound_head::<()>(Glyph::SCISSORS, colour(3), "Kick")
+            .on_press(())
+            .into()),
+    });
+    all.push(Specimen {
+        row: "Long name",
+        state: "rest".to_owned(),
+        view: at(sound_head::<()>(
+            Glyph::STAR,
+            colour(1),
+            "Warm analogue bass with a long name 2",
+        )
+        .note("A preset with a very long name as well, take 3")
+        .on_press(())
+        .steps((), ())
+        .into()),
+    });
+    all.push(Specimen {
+        row: "Bus",
+        state: "rest".to_owned(),
+        view: at(sound_head::<()>(Glyph::EXTERNAL, colour(4), "Master")
+            .note("Everything you hear")
+            .into()),
+    });
+    all
+}
+
+/// Lines of a controller's knobs and faders: a line of main faders, one of them away and one with no
+/// value yet; words neighbours share above their cells; a sign in the corner of a control; an empty
+/// place; a name that loses its first words; a dropdown in the place of a knob.
+fn dial_sets() -> Vec<Specimen> {
+    use iced::widget::space;
+    use parts::fader::fader;
+    use parts::knob::knob;
+    use parts::knobs::{Cell, Dial, choice, dial, knob_grid, knob_row};
+    use parts::select::select;
+    type One = Dial<'static, ()>;
+    let turn = |name: &'static str, value: f32, words: &'static str| -> One {
+        dial(knob(value, demo(1)).on_change(|_| ()), name, words)
+    };
+    let push = |name: &'static str, value: Option<f32>, words: &'static str| -> One {
+        dial(fader(value, demo(1)).on_change(|_| ()), name, words)
+    };
+    let sign = || {
+        container(space())
+            .width(crate::standard::scale::SPACE_1_5)
+            .height(crate::standard::scale::SPACE_1_5)
+            .style(|_| container::background(crate::theme::text_dim()))
+    };
+    let at = |view: Element<'static, ()>| container(view).center_y(Length::Fill).into();
+    let filter = move || {
+        [
+            turn("Cutoff", 0.55, "1.2 kHz").group("Filter"),
+            turn("Resonance", 0.18, "18 %").group("Filter").mark(sign()),
+            turn("Env Amount", 0.45, "45 %")
+                .group("Filter")
+                .mark(sign()),
+            turn("Env Decay", 0.3, "320 ms").group("Filter"),
+        ]
+    };
+    let phrase = [
+        push("Dynamics", Some(0.62), "62 %"),
+        push("Expression", Some(1.0), "100 %"),
+        push("Vibrato", Some(0.2), "20 %").away(true),
+        push("Release", None, ""),
+    ];
+    let mics = [
+        Some(turn("Reverb", 0.3, "30 %")),
+        Some(turn("FreqModDepth", 0.35, "35 %")),
+        Some(turn("1 level", 0.8, "\u{2212}2.0 dB").group("Mic")),
+        Some(turn("2 level", 0.7, "\u{2212}4.5 dB").group("Mic")),
+        Some(push("Attack", Some(0.05), "5 ms").group("Amplifier")),
+        Some(push("Decay", Some(0.4), "410 ms").group("Amplifier")),
+        None,
+        Some(push("Release", Some(0.45), "450 ms").mark(sign())),
+    ];
+    let moved = |away: bool| {
+        let list = select(["Size", "Colour", "Loudness"], Some("Loudness")).on_select(|_| ());
+        [
+            turn("Rate", 0.55, "2.0 Hz").away(away),
+            turn("Amount", 0.3, "30 %").away(away),
+            choice(list, "Target").away(away),
+        ]
+    };
+    let of = |row: &'static str, view: Element<'static, ()>| Specimen {
+        row,
+        state: "rest".to_owned(),
+        view: at(view),
+    };
+    vec![
+        of("Row \u{b7} faders", knob_row(phrase)),
+        of("Row \u{b7} a shared word", knob_row(filter())),
+        of("Row \u{b7} a dropdown", knob_row(moved(false))),
+        of("Row \u{b7} a dropdown, away", knob_row(moved(true))),
+        // As narrow as a card of a wide window: the list keeps its room.
+        of(
+            "Row \u{b7} a dropdown, narrow",
+            container(knob_row(moved(false))).width(190).into(),
+        ),
+        of(
+            "Grid \u{b7} a dropdown",
+            knob_grid(moved(false).map(Cell::from)),
+        ),
+        of("Grid \u{b7} knobs, faders", knob_grid(mics.map(Cell::from))),
+    ]
+}
+
+/// Knobs with their words: a row of two, three and four main knobs across a panel, one away; a
+/// grid of eight small knobs, and one with a switch and a dropdown across two cells.
+fn knob_sets() -> Vec<Specimen> {
+    knob_sets_in(demo)
+}
+
+/// The same specimens in the colour `colour` of what they belong to (an application's catalog).
+fn knob_sets_in(colour: fn(usize) -> Color) -> Vec<Specimen> {
+    use parts::knob::knob;
+    use parts::knobs::{Cell, dial, knob_grid, knob_row};
+    const WORDS: [(&str, f32, &str); 8] = [
+        ("Size", 0.7, "70 %"),
+        ("Depth", 0.55, "1.8 s"),
+        ("Mix", 0.32, "32 %"),
+        ("Tone", 0.5, "0.0 dB"),
+        ("Speed", 0.2, "120 ms"),
+        ("Gain", 0.6, "+3.5 dB"),
+        ("Width", 1.0, "100 %"),
+        ("Shape", 0.45, "45 %"),
+    ];
+    let one = move |k: usize, away: bool| {
+        let (name, value, words) = WORDS[k % WORDS.len()];
+        dial(knob::<()>(value, colour(1)).on_change(|_| ()), name, words).away(away)
+    };
+    let at = |view: Element<'static, ()>| container(view).center_y(Length::Fill).into();
+    let mut all = Vec::new();
+    for (row, count, away) in [
+        ("Row · two", 2, false),
+        ("Row · three", 3, false),
+        ("Row · four", 4, false),
+        ("Row · three, away", 3, true),
+    ] {
+        all.push(Specimen {
+            row,
+            state: "rest".to_owned(),
+            view: at(knob_row((0..count).map(|k| one(k, away)))),
+        });
+    }
+    all.push(Specimen {
+        row: "Grid · eight",
+        state: "rest".to_owned(),
+        view: at(knob_grid((0..8).map(|k| Cell::from(one(k, false))))),
+    });
+    let mixed = || {
+        vec![
+            Cell::from(one(0, false)),
+            Cell::from(one(1, false)),
+            Cell::from(one(2, false)),
+            // A knob with no say now: dimmed, as when a switch takes it over.
+            Cell::from(one(4, true)),
+            Cell::One(parts::check::check(true, "Auto", |_| ()).into()),
+            Cell::Two(
+                parts::select::select(["Fast", "Slow"], Some("Fast"))
+                    .width(Length::Fill)
+                    .on_select(|_| ())
+                    .into(),
+            ),
+        ]
+    };
+    all.push(Specimen {
+        row: "Grid · switch, dropdown",
+        state: "rest".to_owned(),
+        view: at(knob_grid(mixed())),
+    });
+    all
+}
+
+/// The command palette: found rows (keys, a switch on and off, a note, icons and the empty icon
+/// cell, the chosen row), and groups side by side with their heads, one folded.
+fn palettes() -> Vec<Specimen> {
+    use parts::palette::{Tail, columns, foot, group_head, list, row, window};
+    let field =
+        || Element::from(parts::field::field::<()>("Type a command", "fi").on_input(|_| ()));
+    let found = list([
+        row(
+            "Open file",
+            Tail::Keys("Ctrl+O"),
+            Some(Some(Glyph::EXTERNAL)),
+            true,
+            (),
+        ),
+        row("Save file", Tail::Keys("Ctrl+S"), Some(None), false, ()),
+        row(
+            "Show the file bar",
+            Tail::Switch(true),
+            Some(None),
+            false,
+            (),
+        ),
+        row(
+            "Fit the file list",
+            Tail::Switch(false),
+            Some(Some(Glyph::CHECK)),
+            false,
+            (),
+        ),
+        row("Open: Notes", Tail::Note("recent"), Some(None), false, ()),
+    ]);
+    let group = |name: &'static str,
+                 more: usize,
+                 rows: [(&'static str, &'static str); 2],
+                 at: Option<usize>| {
+        let mut all = vec![group_head(name, more, ())];
+        for (index, (words, keys)) in rows.into_iter().enumerate() {
+            all.push(row(words, Tail::Keys(keys), None, at == Some(index), ()));
+        }
+        list(all)
+    };
+    let groups = columns(
+        [
+            group(
+                "File",
+                4,
+                [("Open file", "Ctrl+O"), ("Save file", "Ctrl+S")],
+                Some(1),
+            ),
+            group("Edit", 0, [("Undo", "Ctrl+Z"), ("Redo", "Ctrl+Y")], None),
+        ],
+        [group(
+            "View",
+            2,
+            [("Zoom in", "Ctrl+="), ("Zoom out", "Ctrl+-")],
+            None,
+        )],
+    );
+    vec![
+        Specimen {
+            row: "List",
+            state: "rest".to_owned(),
+            view: window(
+                field(),
+                found,
+                Some(foot("Up and down to choose", Some("5 of 40".to_owned()))),
+                false,
+                (),
+            ),
+        },
+        Specimen {
+            row: "Groups",
+            state: "rest".to_owned(),
+            view: window(
+                field(),
+                groups,
+                Some(foot("Left and right for a group", None)),
+                true,
+                (),
+            ),
+        },
+    ]
+}
+
+/// The spinner and the busy line, stopped at the start of a turn and at three eighths.
+fn spinners() -> Vec<Specimen> {
+    use parts::spinner::{SIZE, line, spinner};
+    let mut out: Vec<Specimen> = [("start", 0.0), ("turning", 0.375)]
+        .into_iter()
+        .map(|(state, turn)| Specimen {
+            row: "Spinner",
+            state: state.to_owned(),
+            view: container(Element::from(spinner(SIZE).at(turn)))
+                .center(Length::Fill)
+                .into(),
+        })
+        .collect();
+    for (state, turn) in [("start", 0.0), ("turning", 0.375)] {
+        out.push(Specimen {
+            row: "Busy",
+            state: state.to_owned(),
+            view: container(line(spinner(SIZE).at(turn), "Loading…"))
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    out
+}
+
+/// Output meter: silence, quiet, playing, loud (yellow and the start of red), overload (to the
+/// top).
+fn meters() -> Vec<Specimen> {
+    use parts::meter::meter;
+
+    [
+        ("silent", 0.0, 0.0),
+        ("quiet", 0.40, 0.35),
+        ("playing", 0.62, 0.58),
+        ("loud", 0.93, 0.90),
+        ("clip", 1.0, 1.0),
+    ]
+    .into_iter()
+    .map(|(state, left, right)| Specimen {
+        row: "Output",
+        state: state.to_owned(),
+        view: container(Element::from(meter(left, right)))
+            .center(Length::Fill)
+            .into(),
+    })
+    // The Master meter of the inspector: two tall bars with the same scale.
+    .chain(
+        [
+            ("silent", 0.0, 0.0),
+            ("quiet", 0.40, 0.35),
+            ("playing", 0.62, 0.58),
+            ("loud", 0.93, 0.90),
+            ("clip", 1.0, 1.0),
+        ]
+        .into_iter()
+        .map(|(state, left, right)| Specimen {
+            row: "Master",
+            state: state.to_owned(),
+            view: container(Element::from(parts::meter::pair(
+                left,
+                right,
+                MASTER_METER_H,
+            )))
+            .center(Length::Fill)
+            .into(),
+        }),
+    )
+    // A reduction: the share taken away, from the right.
+    .chain(
+        [
+            ("silent", 0.0),
+            ("quiet", 0.15),
+            ("playing", 0.35),
+            ("loud", 0.7),
+            ("clip", 1.0),
+        ]
+        .into_iter()
+        .map(|(state, taken)| Specimen {
+            row: "Reduction",
+            state: state.to_owned(),
+            view: container(Element::from(
+                parts::meter::strip(taken, false, 4.0).reduction(),
+            ))
+            .width(Length::Fill)
+            .center_y(Length::Fill)
+            .into(),
+        }),
+    )
+    // The reduction bar of a device head: decibels taken away, from the right.
+    .chain(
+        [
+            ("0 dB", 0.0),
+            ("−3 dB", -3.0),
+            ("−6 dB", -6.0),
+            ("−12 dB", -12.0),
+            ("−24 dB", -24.0),
+        ]
+        .into_iter()
+        .map(|(state, db)| Specimen {
+            row: "Reduction · head",
+            state: state.to_owned(),
+            view: container(Element::from(parts::meter::reduction(db)))
+                .center(Length::Fill)
+                .into(),
+        }),
+    )
+    .collect()
+}
+
+/// Readouts of the top bar: BAR · BEAT, RATE with Hz, TIME; the rate field at rest, hovered and
+/// being edited.
+fn readouts() -> Vec<Specimen> {
+    use parts::readout::{self, Cell, Ink};
+    use state::Status;
+
+    let piece = |text: &str, ink| (text.to_owned(), ink);
+    // Under captions there is no room for the large position: it is a value as the others.
+    let cells = |(status, typing): (Status, bool), large: bool| {
+        let rate = readout::field("rate", "120").status(status);
+        let rate = if typing { rate.focused() } else { rate };
+        let position = vec![
+            piece("1", Ink::Main),
+            piece(".", Ink::Dim),
+            piece("1", Ink::Main),
+            piece(".", Ink::Dim),
+            piece("000", if large { Ink::Small } else { Ink::Main }),
+        ];
+        let time = vec![
+            piece("4", Ink::Main),
+            piece("/", Ink::Dim),
+            piece("4", Ink::Main),
+        ];
+        vec![
+            Cell::new(
+                "BAR · BEAT",
+                if large {
+                    readout::value_in(position, 7)
+                } else {
+                    readout::value(position)
+                },
+            ),
+            Cell::new(
+                "RATE",
+                row![rate, readout::unit("Hz")].align_y(iced::Alignment::End),
+            )
+            .inset(),
+            Cell::new(
+                "TIME",
+                readout::dressed(
+                    time,
+                    readout::quiet_field("time", "4/4").status(Status::Rest),
+                ),
+            )
+            .inset(),
+        ]
+    };
+    let states = [
+        ("rest", (Status::Rest, false), None),
+        ("hover", (Status::Hover, false), None),
+        ("edit", (Status::Rest, true), None),
+        ("on alert", (Status::Rest, false), Some("REC")),
+    ];
+    let bare = states.into_iter().map(|(state, shown, alert)| Specimen {
+        row: "Top bar",
+        state: state.to_owned(),
+        // A board that is never on alert keeps no place for the dot; the alert cell can be.
+        view: container(match alert {
+            None => readout::readout::<()>(cells(shown, true)),
+            Some(_) => readout::readout_on::<()>(cells(shown, true), alert),
+        })
+        .center(Length::Fill)
+        .into(),
+    });
+    // The board as a description list (the default): each value under its caption; on alert the
+    // dot and the word in the first caption.
+    let captioned = states.into_iter().map(|(state, shown, alert)| {
+        let mut board = readout::board::<()>(cells(shown, false));
+        if alert.is_some() {
+            board = board.alert(alert);
+        }
+        Specimen {
+            row: "Captions",
+            state: state.to_owned(),
+            view: container(board).center(Length::Fill).into(),
+        }
+    });
+    bare.chain(captioned).collect()
+}
+
+/// The top bar as one body: rest; Loop and count-in on, shown as filled keys; recording, with a
+/// readout ring and a lit ●.
+fn top_bars() -> Vec<Specimen> {
+    let specimen = top_bar_specimen;
+    [
+        ("rest", false, false),
+        ("lit", true, false),
+        ("recording", true, true),
+    ]
+    .into_iter()
+    .map(|(state, on, recording)| Specimen {
+        row: "Top bar",
+        state: state.to_owned(),
+        view: container(specimen(TOP_BAR_W, on, recording))
+            .center(Length::Fill)
+            .into(),
+    })
+    .collect()
+}
+
+/// Editor header groups: rest; Snap to scale, Audition and Follow on, shown as filled keys in
+/// trays; without captions, as in a cramped row.
+fn tool_groups() -> Vec<Specimen> {
+    let specimen = tool_group_specimen;
+    [
+        ("rest", false, true),
+        ("lit", true, true),
+        ("tight", true, false),
+    ]
+    .into_iter()
+    .map(|(state, on, captions)| Specimen {
+        row: "Tool groups",
+        state: state.to_owned(),
+        view: container(specimen(on, captions))
+            .width(TOOL_GROUP_W)
+            .center(Length::Fill)
+            .into(),
+    })
+    .collect()
+}
+
+/// Surfaces: a window panel at rest and active, a window over a window, menus (including a menu bar
+/// menu with a square corner) and tips. Empty and with content filled to the edges, which shows
+/// that it ends inside the shape.
+fn surfaces() -> Vec<Specimen> {
+    fn body(full: bool) -> Element<'static, ()> {
+        let inner = container(
+            text(if full { "" } else { "Panel" })
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM)),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill);
+        if full {
+            inner.style(workspace).into()
+        } else {
+            inner.into()
+        }
+    }
+    // The words lie `px-2 py-1` from the edge, as in the sample: the padding of the surface;
+    // filled content goes right to the corner's room.
+    let pad = |full: bool| -> iced::Padding {
+        if full {
+            iced::Padding::ZERO
+        } else {
+            iced::Padding::from([4, 8])
+        }
+    };
+    // A window panel takes no padding of its own: the words lie `px-2 py-1` from its edge, the
+    // corner's room included (`surface::offsets`) — the panel's room is added by the panel.
+    let panel_body = |full: bool| -> Element<'static, ()> {
+        let d = surface::panel_inset();
+        let p = surface::offsets(d, pad(full));
+        container(body(full))
+            .padding(iced::Padding {
+                top: p.top - d.y,
+                right: p.right - d.x,
+                bottom: p.bottom - d.y,
+                left: p.left - d.x,
+            })
+            .into()
+    };
+    let framed = |view: Element<'static, ()>| -> Element<'static, ()> {
+        container(container(view).width(140).height(64))
+            .center(Length::Fill)
+            .into()
+    };
+    let look = surface::PanelOptions::default();
+    let mut all = Vec::new();
+    for (state, full) in [("empty", false), ("full", true)] {
+        let kinds: [(&'static str, Element<'static, ()>); 8] = [
+            (
+                "Panel",
+                surface::panel(panel_body(full), 0.0, look, false, None),
+            ),
+            (
+                "Panel active",
+                surface::panel(panel_body(full), 1.0, look, false, None),
+            ),
+            (
+                "Dialog",
+                surface::padded(body(full), surface::dialog_skin(), pad(full)),
+            ),
+            (
+                "Menu",
+                surface::padded(body(full), surface::menu_skin(false), pad(full)),
+            ),
+            (
+                "Bar menu",
+                surface::padded(body(full), surface::menu_skin(true), pad(full)),
+            ),
+            (
+                "Tip",
+                surface::padded(body(full), surface::tip_skin(), pad(full)),
+            ),
+            (
+                "Note",
+                surface::padded(body(full), surface::hint_skin(), pad(full)),
+            ),
+            (
+                "Tiles",
+                surface::padded(body(full), surface::tiles_skin(), pad(full)),
+            ),
+        ];
+        for (row, view) in kinds {
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: framed(view),
+            });
+        }
+        // A window with a scrim over the whole cell: the backdrop shows under it, the window lies
+        // in the center.
+        // The window is 96 × 48 outside, as `sample-w96 sample-h48` of the sample.
+        let skin = surface::dialog_skin();
+        let o = surface::offsets(skin.inset(), pad(full));
+        all.push(Specimen {
+            row: "Modal",
+            state: state.to_owned(),
+            view: surface::modal(surface::padded(
+                container(body(full))
+                    .width(Length::Fixed(96.0 - o.left - o.right))
+                    .height(Length::Fixed(48.0 - o.top - o.bottom)),
+                skin,
+                pad(full),
+            )),
+        });
+    }
+    all
+}
+
+/// A screen sunk into a plate: one, and two side by side with their gap; empty, and with a canvas
+/// whose fills reach the corners — a ruler along the top and the ground at the right. The plate is a
+/// plain box of the panel's tone and corner with a header of 20.
+fn screens() -> Vec<Specimen> {
+    use iced::widget::canvas::{self, Canvas, Frame, Geometry};
+    use iced::{Point, Rectangle};
+
+    struct Fills;
+    impl canvas::Program<()> for Fills {
+        type State = ();
+        fn draw(
+            &self,
+            (): &(),
+            renderer: &iced::Renderer,
+            _theme: &Theme,
+            bounds: Rectangle,
+            _cursor: iced::mouse::Cursor,
+        ) -> Vec<Geometry> {
+            let _canvas = crate::canvas::begin(bounds);
+            let mut frame = Frame::new(renderer, bounds.size());
+            let screen = Rectangle::with_size(bounds.size());
+            let ruler = Rectangle::with_size(Size::new(screen.width, 12.0));
+            let end = Rectangle::new(
+                Point::new(screen.width - 24.0, 12.0),
+                Size::new(24.0, screen.height - 12.0),
+            );
+            crate::canvas::fill_on_screen(&mut frame, ruler, screen, theme::control());
+            crate::canvas::fill_on_screen(
+                &mut frame,
+                end,
+                screen,
+                look::with(|look| look.materials.tray),
+            );
+            vec![frame.into_geometry()]
+        }
+    }
+    let screen = |width: Length, filled: bool| -> Element<'static, ()> {
+        let inside: Element<'static, ()> = if filled {
+            Canvas::new(Fills).width(width).height(Length::Fill).into()
+        } else {
+            iced::widget::Space::new()
+                .width(width)
+                .height(Length::Fill)
+                .into()
+        };
+        surface::screen(inside)
+    };
+    let pad = surface::plate_pad();
+    let plate = |inside: Element<'static, ()>| -> Element<'static, ()> {
+        let plate = container(inside)
+            .width(200)
+            .height(88)
+            .padding(iced::Padding::from(pad).top(20))
+            .style(|_: &Theme| container::Style {
+                background: Some(theme::panel().into()),
+                border: iced::border::rounded(crate::standard::PANEL.live_r()),
+                ..container::Style::default()
+            });
+        container(plate).center(Length::Fill).into()
+    };
+    let mut all = Vec::new();
+    for (state, filled) in [("empty", false), ("filled", true)] {
+        let two = row![
+            screen(Length::Fixed(64.0), filled),
+            screen(Length::Fill, filled),
+        ]
+        .spacing(surface::screen_gap());
+        for (row, inside) in [("One", screen(Length::Fill, filled)), ("Two", two.into())] {
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view: plate(inside),
+            });
+        }
+    }
+    all
+}
+
+fn tray() -> Vec<Specimen> {
+    let mut all = Vec::new();
+    for (row, on_island) in [("On base", false), ("On island", true)] {
+        for (state, label) in [("empty", ""), ("with text", "Play  Stop")] {
+            let t2 = look::with(|look| look.materials.t2);
+            let inside: Element<'static, ()> = container(
+                text(label)
+                    .font(look::with(|look| look.fonts.head))
+                    .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                    .color(t2),
+            )
+            .center(Length::Fill)
+            .into();
+            let view = if on_island {
+                island::island_padded(tray::tray(inside, Length::Fill, Length::Fill), false, 8.0)
+            } else {
+                tray::tray(inside, Length::Fill, Length::Fill)
+            };
+            all.push(Specimen {
+                row,
+                state: state.to_owned(),
+                view,
+            });
+        }
+    }
+    all
+}
+
+/// A corner of a window in a look of its own: flat ones and one of a material.
+fn samples() -> Vec<Specimen> {
+    use crate::cast::{Cast, sample};
+    use crate::scheme::Palette;
+    use lumora_fx::sheet::{Field, Layer, Light, Recipe};
+    use lumora_fx::slab::{Bevel, Slab};
+
+    static SHEET: Recipe = Recipe::new(
+        [122.0, 128.0, 138.0],
+        std::borrow::Cow::Borrowed(&[Layer::Field {
+            field: Field::Fine { size: 2.0 },
+            seed: 11,
+            light: [255.0; 3],
+            light_alpha: 0.12,
+            dark: [0.0; 3],
+            dark_alpha: 0.12,
+        }]),
+        Light::NONE,
+    );
+    static DESK: Recipe = Recipe::flat([24.0, 26.0, 30.0]);
+    let mut material = Palette::dark();
+    material.cast = Some(Cast::new(
+        &SHEET,
+        &DESK,
+        Slab::new([0.08, 0.08], [0.3, 0.3], Some(Bevel::new(1.0, 0.3, 0.3))),
+        Color::BLACK.scale_alpha(0.3),
+    ));
+    [
+        ("Dark", Palette::dark()),
+        ("Light", Palette::light()),
+        ("Material", material),
+    ]
+    .into_iter()
+    .map(|(row, palette)| Specimen {
+        row,
+        state: "rest".to_owned(),
+        view: sample(palette, crate::icon::Icon::STAR).into(),
+    })
+    .collect()
+}
+
+fn choice_cards() -> Vec<Specimen> {
+    use parts::choice_card::{ChoiceCard, Face, choice_card};
+
+    let card = |face: Face| -> ChoiceCard<'static, ()> {
+        let words = column![
+            text("Empty project").size(crate::standard::text(crate::standard::scale::TEXT_SM)),
+            text("Nothing but Master")
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim()),
+        ]
+        .spacing(crate::standard::scale::SPACE_1);
+        choice_card(words, face, ()).width(Length::Fixed(180.0))
+    };
+    let mut out = Vec::new();
+    for row in ["way", "template"] {
+        let face = |checked: bool| match row {
+            "way" => Face::Way { chosen: checked },
+            _ => Face::Template { selected: checked },
+        };
+        for (state, pose) in poses(true) {
+            out.push(Specimen {
+                row,
+                state,
+                view: card(face(pose.checked())).status(pose.status()).into(),
+            });
+        }
+        out.push(Specimen {
+            row,
+            state: "focus".to_owned(),
+            view: card(face(false)).focused().into(),
+        });
+    }
+    out
+}
+
+/// Choice chips: every state, unselected and selected (`checked`).
+fn choice_chips() -> Vec<Specimen> {
+    use parts::chips::chip;
+    let mut all = Vec::new();
+    for (state, pose) in poses(true) {
+        let button = chip::<()>("Verse", pose.checked())
+            .on_press(())
+            .status(pose.status());
+        all.push(Specimen {
+            row: "Chip",
+            state,
+            view: container(button).center(Length::Fill).into(),
+        });
+    }
+    // Keyboard focus: the kit's ring outside, the resting look under it.
+    all.push(Specimen {
+        row: "Chip",
+        state: "focus".to_owned(),
+        view: container(chip::<()>("Verse", false).on_press(()).focused())
+            .center(Length::Fill)
+            .into(),
+    });
+    all
+}
+
+/// Tabs: group, small and text kinds × every state, closed and open (`checked`).
+fn tab_parts() -> Vec<Specimen> {
+    use parts::tab;
+    let mut all = Vec::new();
+    for (row, kind) in [("Group", 0), ("Small", 1), ("Text", 2)] {
+        let make = |active: bool| match kind {
+            0 => tab::group::<()>("Editor", active),
+            1 => tab::small::<()>("Whole page", active),
+            _ => tab::text::<()>("History", active),
+        };
+        for (state, pose) in poses(true) {
+            let button = make(pose.checked()).on_press(()).status(pose.status());
+            all.push(Specimen {
+                row,
+                state,
+                view: container(button).center(Length::Fill).into(),
+            });
+        }
+        // Keyboard focus on a resting tab.
+        all.push(Specimen {
+            row,
+            state: "focus".to_owned(),
+            view: container(make(false).on_press(()).focused())
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    // On a panel that is not the active one.
+    for (row, kind) in [("Group, quiet", 0), ("Text, quiet", 1)] {
+        for (state, pose) in poses(true) {
+            let tab = match kind {
+                0 => tab::group::<()>("Editor", pose.checked()),
+                _ => tab::text::<()>("History", pose.checked()),
+            };
+            let button = tab.quiet(true).on_press(()).status(pose.status());
+            all.push(Specimen {
+                row,
+                state,
+                view: container(button).center(Length::Fill).into(),
+            });
+        }
+    }
+    all
+}
+
+/// Segments: the chosen item (`checked`) and an unchosen one in every state; the first, middle and
+/// last chosen.
+fn segments() -> Vec<Specimen> {
+    use parts::segment::{Choice, segment};
+    let words = ["50", "100", "150"];
+    let mut all = Vec::new();
+    let one = |chosen: usize, shown: usize, status: Option<state::Status>, focus: bool| {
+        segment(
+            words.iter().enumerate().map(|(i, words)| {
+                let choice = Choice::new(*words, i == chosen, Some(()));
+                let choice = match status {
+                    Some(status) if i == shown => choice.status(status),
+                    _ => choice,
+                };
+                if focus && i == chosen {
+                    choice.focused()
+                } else {
+                    choice
+                }
+            }),
+            crate::standard::text(crate::standard::scale::TEXT_SM),
+        )
+    };
+    // The state is shown on the middle item; `checked` makes it the chosen one.
+    for (state, pose) in poses(true) {
+        let chosen = if pose.checked() { 1 } else { 0 };
+        all.push(Specimen {
+            row: "Segment",
+            state,
+            view: container(one(chosen, 1, Some(pose.status()), false))
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    for (row, chosen) in [("Chosen first", 0), ("Chosen last", 2)] {
+        all.push(Specimen {
+            row,
+            state: "checked".to_owned(),
+            view: container(one(chosen, chosen, None, false))
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    // "focus" is keyboard focus on the chosen item.
+    all.push(Specimen {
+        row: "Segment",
+        state: "focus".to_owned(),
+        view: container(one(1, 1, None, true)).center(Length::Fill).into(),
+    });
+    // A count after the words: the kit's count badge, ordinary case.
+    all.push(Specimen {
+        row: "With count",
+        state: "checked".to_owned(),
+        view: container(segment(
+            [("Samples", 24), ("Instruments", 8), ("Effects", 3)]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (words, count))| Choice::new(words, i == 0, Some(())).count(count)),
+            crate::standard::text(crate::standard::scale::TEXT_SM),
+        ))
+        .center(Length::Fill)
+        .into(),
+    });
+    // Tabs in less and less room: all the counts, those of the others, marks, icons.
+    for (state, room) in [
+        ("wide", 400.0),
+        ("less", 210.0),
+        ("little", 185.0),
+        ("least", 120.0),
+    ] {
+        let choices = [("Files", 24), ("Letters", 118), ("Pictures", 36)]
+            .into_iter()
+            .zip([Glyph::SEARCH, Glyph::ADD, Glyph::CHECK])
+            .enumerate()
+            .map(|(i, ((words, count), icon))| {
+                Choice::new(words, i == 0, Some(())).count(count).icon(icon)
+            });
+        all.push(Specimen {
+            row: "Tabs",
+            state: state.to_owned(),
+            view: container(Element::from(parts::segment::tabs(choices, room)))
+                .center(Length::Fill)
+                .into(),
+        });
+    }
+    all
+}
+
+/// Word button: standalone, in a tray and on a floating plate × rest, hover, press, on, without an action.
+fn word_buttons() -> Vec<Specimen> {
+    use Glyph;
+    use parts::word::word;
+    let mut all = Vec::new();
+    let rows = [
+        ("Word", false, false, Tone::Neutral),
+        ("Word in a tray", true, false, Tone::Neutral),
+        ("Word on a float", true, true, Tone::Neutral),
+    ]
+    .into_iter()
+    .chain(
+        Tone::ALL
+            .into_iter()
+            .skip(1)
+            .map(|tone| (tone_row("Word", tone), false, false, tone)),
+    );
+    for (row, in_tray, float, tone) in rows {
+        let mut states: Vec<(String, Option<state::Pseudo>)> = poses(true)
+            .into_iter()
+            .map(|(name, pose)| (name, Some(pose)))
+            .collect();
+        if tone == Tone::Neutral {
+            states.push(("focus".to_owned(), None));
+        }
+        for (state, pose) in states {
+            let mut button = word::<()>("Another")
+                .glyph(Glyph::CHEVRON_DOWN)
+                .tone(tone)
+                .on_press(());
+            if in_tray {
+                button = button.variant(form::Variant::Ghost);
+            }
+            match pose {
+                Some(pose) => button = button.checked(pose.checked()).status(pose.status()),
+                // Keyboard focus: the kit's ring outside, the resting look under it.
+                None => button = button.focused(),
+            }
+            let button: Element<'static, ()> = button.into();
+            let button = if float {
+                tray::float_keys([button])
+            } else if in_tray {
+                tray::keys([button])
+            } else {
+                button
+            };
+            all.push(Specimen {
+                row,
+                state,
+                view: container(button).center(Length::Fill).into(),
+            });
+        }
+    }
+    all
+}
+
+fn swatch_picks() -> Vec<Specimen> {
+    use parts::swatch_pick::{Form, swatch_pick};
+
+    // Fills are tokens of the look: a bright one (selection color) and one that merges with the
+    // background (the edge).
+    let (fill, dark) = look::with(|look| (look.materials.sel, look.materials.base));
+    let mut out = Vec::new();
+    for (row, shape, fill) in [
+        ("dot", Form::Dot, fill),
+        ("square", Form::Square, fill),
+        ("dark dot", Form::Dot, dark),
+    ] {
+        let pick = move || swatch_pick(fill, 20.0, shape, ()).contrast();
+        let states = poses(true)
+            .into_iter()
+            .map(|(state, pose)| {
+                let view: Element<'static, ()> =
+                    pick().checked(pose.checked()).status(pose.status()).into();
+                (state, view)
+            })
+            .chain([("focus".to_owned(), pick().focused().into())]);
+        for (state, view) in states {
+            out.push(Specimen {
+                row,
+                state,
+                view: container(view)
+                    .padding(crate::standard::scale::SPACE_2)
+                    .into(),
+            });
+        }
+    }
+    out
+}
+
+fn status() -> Vec<Specimen> {
+    ["Ready", "Saved 12:04", "48 kHz · 256 smp"]
+        .into_iter()
+        .map(|message| Specimen {
+            row: "Status bar",
+            state: message.to_owned(),
+            view: status::status(message),
+        })
+        .collect()
+}
+
+/// An open menu in its looks, three to a row. The top row is the menu itself; the second is what
+/// a row can be besides an item; the third is what opens or scrolls. The captions are in the cells,
+/// the columns only count them.
+/// A sample under its caption, at the top left of its cell.
+fn captioned(
+    row: &'static str,
+    state: &'static str,
+    caption: &'static str,
+    view: impl Into<Element<'static, ()>>,
+) -> Specimen {
+    Specimen {
+        row,
+        state: state.to_owned(),
+        view: container(
+            column![
+                text(caption)
+                    .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                    .color(theme::text_dim()),
+                view.into(),
+            ]
+            .spacing(crate::standard::scale::SPACE_2),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(crate::standard::scale::SPACE_2)
+        .into(),
+    }
+}
+
+fn badges() -> Vec<Specimen> {
+    use crate::parts::badge::{badge, count};
+    let words = ["Draft", "Shared", "Saved", "Low on space", "Not saved"];
+    let numbers = [3, 8, 12, 47, 120];
+    let marks = ["set by the AI", "default", "auto", "3 places", "locked"];
+    let columns = ["1", "2", "3", "4", "5"];
+    let mut all = Vec::new();
+    for (i, tone) in Tone::ALL.into_iter().enumerate() {
+        let (column, name, words) = (columns[i], tone.name(), words[i]);
+        all.push(captioned("Words", column, name, badge(words).tone(tone)));
+        all.push(captioned(
+            "Dot",
+            column,
+            name,
+            badge(words).tone(tone).dot(),
+        ));
+        all.push(captioned(
+            "Wide",
+            column,
+            name,
+            badge(words).tone(tone).dot().wide(),
+        ));
+        all.push(captioned(
+            "Count",
+            column,
+            name,
+            count(numbers[i]).tone(tone),
+        ));
+        // A small mark is neutral: the columns only change its words.
+        all.push(captioned("Small", column, name, badge(marks[i]).small()));
+    }
+    // A sheet is read by rows.
+    all.sort_by_key(|specimen| {
+        ["Words", "Dot", "Wide", "Count", "Small"]
+            .iter()
+            .position(|row| *row == specimen.row)
+    });
+    all
+}
+
+fn dialogs() -> Vec<Specimen> {
+    use crate::form::Variant;
+    use crate::parts::form_row::form_row;
+    use crate::parts::select::select;
+    use crate::parts::surface::dialog;
+    use crate::parts::word::word;
+    const W: f32 = 320.0;
+    let cancel = || word("Cancel").on_press(());
+    let ask = dialog("Save the changes?")
+        .width(W)
+        .text("The report was edited after it was last saved.")
+        .action(cancel())
+        .action(word("Save").variant(Variant::Primary).on_press(()));
+    let danger = dialog("Delete the report?")
+        .width(W)
+        .text("It is removed for everyone it is shared with. This cannot be undone.")
+        .aside(word("Help").variant(Variant::Ghost).on_press(()))
+        .action(cancel())
+        .action(word("Delete").variant(Variant::Danger).on_press(()));
+    let body = dialog("Export")
+        .width(W)
+        .body(
+            form_row(
+                "Format",
+                select(["PDF", "Plain text"], Some("PDF"))
+                    .width(W / 2.0)
+                    .on_select(|_| ()),
+            )
+            .label_width(W / 4.0),
+        )
+        .action(cancel())
+        .action(word("Export").variant(Variant::Primary).on_press(()));
+    let told = dialog("The printer is offline")
+        .width(W)
+        .text("Turn it on and try again.")
+        .action(word("OK").on_press(()));
+    vec![
+        captioned("Ask", "1", "a question", ask),
+        captioned("Ask", "2", "one that cannot be taken back", danger),
+        captioned("More", "1", "with a form", body),
+        captioned("More", "2", "one answer", told),
+    ]
+}
+
+/// Pictures of a few values: a shape over time, a wave under a grey outline, a part of a scale with a pale
+/// place behind; each at rest, at work, with a point in the hand, and with nothing to say.
+fn plots() -> Vec<Specimen> {
+    use crate::parts::plot::{Handle, Line, Plot, plot};
+    use iced::Point;
+    const STEPS: u16 = 160;
+    let along = |f: &dyn Fn(f32) -> f32| {
+        Line::new((0..=STEPS).map(|n| {
+            let x = f32::from(n) / f32::from(STEPS);
+            Point::new(x, f(x))
+        }))
+    };
+    // The state of a specimen: at work, held, silent.
+    let states = [
+        ("rest", false, false, false),
+        ("lit", true, false, false),
+        ("held", false, true, false),
+        ("quiet", false, false, true),
+    ];
+    let points = |screen: Plot<'static, ()>, at: &[(f32, f32)], held: bool| {
+        let last = at.len().min(2) - 1;
+        (at.iter().enumerate()).fold(screen, |screen, (n, at)| {
+            let point = Handle::new(Point::from(*at), "Knee", "30 ms").on_change(|_, _| ());
+            screen.handle(if held && n == last {
+                point.held()
+            } else {
+                point
+            })
+        })
+    };
+    let said = |line: Line, quiet: bool| if quiet { line.quiet() } else { line };
+    let mut all = Vec::new();
+    let mut say = |row: &'static str, state: &str, screen: Plot<'static, ()>| {
+        all.push(Specimen {
+            row,
+            state: state.to_owned(),
+            view: screen.into(),
+        });
+    };
+    let corners = [
+        (0.0, 0.0),
+        (0.15, 1.0),
+        (0.45, 0.55),
+        (0.75, 0.55),
+        (1.0, 0.0),
+    ];
+    for (state, lit, held, quiet) in states {
+        let line = Line::new(corners.map(Point::from)).fill(0.0);
+        let line = said(line, quiet).running(lit.then_some(0.6));
+        let screen = plot(demo(1)).line(line).lit(lit);
+        say("Shape", state, points(screen, &corners[1..], held));
+    }
+    let level = |x: f32| (x * 8.0).min(1.0) * (1.0 - x).powf(0.7);
+    let wave = |size: f32, x: f32| 0.5 + size * level(x) * 0.5 * (x * 75.0).sin();
+    for (state, lit, held, quiet) in states {
+        let screen = plot(demo(1))
+            .rule(0.5)
+            .line(along(&|x| wave(1.0, x)).fill(0.5).shade())
+            .line(along(&|x| 0.5 + level(x) * 0.5).quiet())
+            .line(said(along(&|x| wave(0.7, x)).fill(0.5), quiet))
+            .now(lit.then_some(0.4))
+            .lit(lit);
+        let at = [0.125, 0.5].map(|x| (x, 0.5 + level(x) * 0.5));
+        say("Time", state, points(screen, &at, held));
+    }
+    let slope = |x: f32, knee: f32| 0.75 - ((x - knee).max(0.0) * 2.4).powi(2).min(0.75);
+    for (state, lit, held, quiet) in states {
+        let far = along(&|x| slope(x, 0.7)).fill(0.0);
+        let screen = plot(demo(1))
+            .wide()
+            .ticks([0.25, 0.5, 0.75])
+            .line(if quiet { far.quiet() } else { far.pale() })
+            .line(said(along(&|x| slope(x, 0.55)).fill(0.0), quiet))
+            .lit(lit);
+        say("Range", state, points(screen, &[(0.55, 0.75)], held));
+    }
+    // By itself on a plate: the corners of a card, and a point at the very corner is whole.
+    for (state, lit, held, quiet) in states {
+        let line = Line::new(corners.map(Point::from)).fill(0.0);
+        let screen = plot(demo(1)).line(said(line, quiet)).lit(lit).rounded();
+        let at = [(0.0, 0.0), (0.15, 1.0), (1.0, 0.0)];
+        say("On a plate", state, points(screen, &at, held));
+    }
+    all
+}
+
+/// A window over a place: at its corner, grown from the same corner, and too large for it.
+fn floats() -> Vec<Specimen> {
+    use crate::parts::float::{Corner, float, head};
+    use crate::parts::list_row::list_row;
+    use crate::parts::surface::float_framed;
+    use iced::widget::{Column, column, space, stack};
+    let corner = Corner {
+        right: 40.0,
+        bottom: 24.0,
+    };
+    [
+        ("shown", 128.0, 88.0, corner),
+        ("grown", 208.0, 136.0, corner),
+        (
+            "no room",
+            208.0,
+            136.0,
+            Corner {
+                right: 160.0,
+                ..corner
+            },
+        ),
+    ]
+    .into_iter()
+    .map(|(state, width, height, corner)| {
+        let under =
+            Column::with_children((0..7).map(|n| list_row(format!("Row {}", n + 1)).into()));
+        let title = text("Details").size(crate::standard::text(crate::standard::scale::TEXT_SM));
+        let inside = column![head(title), space().height(Length::Fill)];
+        let window = iced::widget::container(float_framed(inside, Some(width))).height(height);
+        Specimen {
+            row: "Window",
+            state: state.to_owned(),
+            view: stack![under, float(window, corner, |_| ())].into(),
+        }
+    })
+    .collect()
+}
+
+fn form_rows() -> Vec<Specimen> {
+    use crate::parts::form_row::form_row;
+    use crate::parts::select::select;
+    let list = |on: bool| {
+        let list = select(["PDF", "Plain text"], Some("PDF")).width(176);
+        if on { list.on_select(|_| ()) } else { list }
+    };
+    vec![
+        captioned("Rows", "1", "rest", form_row("Format", list(true))),
+        captioned(
+            "Rows",
+            "2",
+            "disabled",
+            form_row("Format", list(false)).disabled(true),
+        ),
+        captioned(
+            "More",
+            "1",
+            "with a note",
+            form_row("Format", list(true)).note("New reports are saved in it."),
+        ),
+        captioned(
+            "More",
+            "2",
+            "a long name",
+            form_row("Format of the files that are attached", list(true)),
+        ),
+    ]
+}
+
+/// A fold folded, open and with the mouse on its arrow; three folds while one is dragged by its head.
+fn folds() -> Vec<Specimen> {
+    use crate::parts::fold::fold;
+    use iced::widget::{Space, row};
+    const W: f32 = 248.0;
+    let head = |name: &'static str, value: &'static str| -> Element<'static, ()> {
+        row![
+            text(name)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text()),
+            Space::new().width(Length::Fill),
+            text(value)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim()),
+        ]
+        .align_y(iced::Alignment::Center)
+        .height(24)
+        .into()
+    };
+    let body = |lines: &[&'static str]| -> Element<'static, ()> {
+        iced::widget::Column::with_children(lines.iter().map(|line| {
+            text(*line)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim())
+                .into()
+        }))
+        .spacing(crate::standard::scale::SPACE_1)
+        .padding(iced::Padding {
+            left: crate::parts::chevron::CELL + crate::standard::scale::SPACE_1,
+            ..iced::Padding::ZERO
+        })
+        .into()
+    };
+    let page = |open: bool| {
+        fold(
+            head("Page", "A4 · 2 cm"),
+            body(&["Size  A4", "Margins  2 cm", "Columns  1"]),
+            open,
+        )
+        .on_toggle(|_| ())
+    };
+    let sized = |view: Element<'static, ()>| container(view).width(W).into();
+    let arrow = iced::Point::new(crate::parts::chevron::CELL / 2.0, 12.0);
+    let hovered = Scripted::settled(
+        sized(page(true).into()),
+        vec![iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: arrow,
+        })],
+        arrow,
+    );
+    // Three open folds; the second is taken by its head and carried up over the first.
+    let list = || -> Element<'static, ()> {
+        crate::reorder::reorder(
+            vec![
+                fold(head("Page", "A4"), body(&["Size  A4"]), true).into(),
+                fold(
+                    head("Print", "2 copies"),
+                    body(&["Copies  2", "Sides  both"]),
+                    true,
+                )
+                .into(),
+                fold(head("Paper", "plain"), body(&["Tray  1"]), true).into(),
+            ],
+            |_, _| (),
+        )
+        .spacing(crate::standard::scale::SPACE_1)
+        .head(24.0)
+        .into()
+    };
+    let at = |y: f32| iced::Point::new(120.0, y);
+    let moved = |y: f32| {
+        (
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at(y) }),
+            at(y),
+        )
+    };
+    let press = (
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+        at(60.0),
+    );
+    let lifted = Scripted::walked(
+        sized(list()),
+        vec![press, moved(52.0), moved(30.0), moved(6.0)],
+    );
+    // The heads of groups in a list: folded, open with where the group lies, under the mouse.
+    let groups: Element<'static, ()> = {
+        use crate::parts::fold::head;
+        let row = |words: &'static str| crate::parts::list_row::list_row(words).on_press(());
+        column![
+            head("Invoices", false).on_press(()),
+            head("Letters", true).after("· 2026 / May").on_press(()),
+            row("To the bank"),
+            row("To the landlord"),
+            head("Receipts", false)
+                .status(state::Status::Hover)
+                .on_press(()),
+        ]
+        .into()
+    };
+    vec![
+        captioned("Fold", "1", "folded", sized(page(false).into())),
+        captioned("Fold", "2", "open", sized(page(true).into())),
+        captioned("Fold", "3", "hover on the arrow", hovered),
+        captioned("Reorder", "1", "lifted by its head", lifted),
+        captioned("Head", "1", "groups of a list", sized(groups)),
+    ]
+}
+
+fn dividers() -> Vec<Specimen> {
+    use crate::parts::divider::divider;
+    let line = |words: &'static str| {
+        text(words)
+            .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+            .color(theme::text())
+    };
+    vec![captioned(
+        "Divider",
+        "1",
+        "between two rows",
+        column![line("Page size"), divider(), line("Margins")],
+    )]
+}
+
+fn sections() -> Vec<Specimen> {
+    sections_of()
+}
+
+/// Width of a section cell: an inspector's.
+const SECTION_W: f32 = 260.0;
+
+/// The section part's cells: a section with a row under it; a key beside its heading, at rest and
+/// under the mouse, as the application has it; a count, as the kit can; both levels together.
+fn sections_of() -> Vec<Specimen> {
+    use crate::parts::section::{heading, section};
+    let line = |words: &'static str| -> Element<'static, ()> {
+        container(
+            text(words)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text()),
+        )
+        .height(crate::standard::scale::SPACE_5)
+        .center_y(crate::standard::scale::SPACE_5)
+        .into()
+    };
+    let count = || -> Element<'static, ()> {
+        text("3")
+            .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+            .color(crate::scheme::with(|look| look.materials.t3))
+            .into()
+    };
+    let key = |hover: bool| -> Element<'static, ()> {
+        let key = crate::parts::key::key::<()>(Glyph::ADD).on_press(());
+        if hover {
+            key.status(state::Status::Hover).into()
+        } else {
+            key.into()
+        }
+    };
+    let cell = |state: &str, view: Element<'static, ()>| Specimen {
+        row: "Section",
+        state: state.to_owned(),
+        view: container(view).width(SECTION_W).into(),
+    };
+    vec![
+        cell("heading", section("Sends", line("Reverb")).into()),
+        cell(
+            "active",
+            section("Sends", line("Reverb")).active(true).into(),
+        ),
+        cell(
+            "active, bold",
+            section("Sends", line("Reverb"))
+                .active(true)
+                .strong(true)
+                .into(),
+        ),
+        cell(
+            "with a key",
+            section("Sends", line("Reverb")).aside(key(false)).into(),
+        ),
+        cell(
+            "key, hover",
+            section("Sends", line("Reverb")).aside(key(true)).into(),
+        ),
+        cell(
+            "with a count",
+            section("Sends", line("Reverb")).aside(count()).into(),
+        ),
+        // The two levels together: the gap between groups is on the sheet, not a word alone.
+        cell(
+            "levels",
+            section(
+                "Library",
+                column![
+                    heading("Recent").group().first(),
+                    line("Notes"),
+                    line("Drafts"),
+                    heading("Shared").group(),
+                    line("Photos"),
+                ],
+            )
+            .into(),
+        ),
+    ]
+}
+
+/// The table: a header sorted by its second column, and three rows — at rest, under the mouse,
+/// chosen — at two widths: every column stands at 480, the last goes at 260.
+fn tables() -> Vec<Specimen> {
+    use crate::measure::FontKind;
+    use crate::parts::{list_row, table};
+    const ROWS: [(&str, &str, &str, &str); 3] = [
+        ("Quarterly report", "2.4 MB", "PDF", "12 Mar"),
+        ("Invoices", "860 KB", "Folder", "3 Feb"),
+        ("Notes", "4 KB", "Text", "1 Jan"),
+    ];
+    let columns = || {
+        vec![
+            table::Column::rest("Name"),
+            table::Column::fit("Size", ROWS.map(|r| r.1), FontKind::Mono)
+                .align(table::Align::End)
+                .importance(1),
+            table::Column::fit("Type", ROWS.map(|r| r.2), FontKind::Regular).importance(2),
+            table::Column::fit("Modified", ROWS.map(|r| r.3), FontKind::Regular).importance(3),
+        ]
+    };
+    [("480", 480.0), ("260", 260.0)]
+        .into_iter()
+        .map(|(state, width)| {
+            let columns = columns();
+            let fit = table::fit(&columns, width, 110.0, 0.0);
+            let head = table::header(&columns, &fit, Some((1, table::Order::Up)), |_| ());
+            let mut list = iced::widget::Column::new().push(head);
+            for (at, (name, size, kind, date)) in ROWS.into_iter().enumerate() {
+                let cells = table::cells(
+                    &columns,
+                    &fit,
+                    [
+                        table::name(name),
+                        table::value(size, true),
+                        table::value(kind, false),
+                        table::value(date, false),
+                    ],
+                    None,
+                );
+                let row = list_row::row_of(cells)
+                    .height(crate::standard::ROW_LIST)
+                    .on_press(());
+                list = list.push(match at {
+                    1 => row.status(crate::state::Status::Hover),
+                    2 => row.checked(true),
+                    _ => row,
+                });
+            }
+            Specimen {
+                row: "Table",
+                state: state.to_owned(),
+                view: container(list).width(width).into(),
+            }
+        })
+        .collect()
+}
+
+fn selects() -> Vec<Specimen> {
+    use crate::parts::select::{Select, select};
+    const W: f32 = 176.0;
+    const FORMATS: [&str; 4] = ["PDF", "Plain text", "Web page", "Spreadsheet"];
+    let formats = |selected: Option<&'static str>| -> Select<'static, &'static str, ()> {
+        select(FORMATS, selected).width(W).on_select(|_| ())
+    };
+    let cell = |row: &'static str,
+                state: &'static str,
+                caption: &'static str,
+                view: Element<'static, ()>| Specimen {
+        row,
+        state: state.to_owned(),
+        view: container(column![
+            text(caption)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim()),
+            container(view).padding(iced::Padding {
+                top: 8.0,
+                ..iced::Padding::ZERO
+            }),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(8)
+        .into(),
+    };
+    // An open list is the live part after a press on its plate; the mouse then stands at `at`.
+    let opened = |part: Select<'static, &'static str, ()>, at: iced::Point| {
+        let press =
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+        Scripted::settled(part.into(), vec![press], at)
+    };
+    let plate = iced::Point::new(W / 2.0, crate::form::Size::Md.button().height / 2.0);
+    let icon = |format: &&'static str| Some(if *format == "Web page" { FOLDER } else { PAPER });
+    let long = "Comma-separated values with a header row";
+    let filters = || {
+        use crate::parts::menu::Entry;
+        crate::parts::select::dropdown(
+            "Filter",
+            vec![
+                Entry::group("Kind"),
+                Entry::check("Drums", "", true, ()),
+                Entry::check("Bass", "", false, ()),
+                Entry::Rule,
+                Entry::item("Clear filters", "", ()),
+            ],
+        )
+        .name("Filter")
+        .width(W)
+    };
+    // The same menu behind an icon alone: the icon and its arrow, no words.
+    let icon_face = || {
+        use crate::parts::menu::Entry;
+        crate::parts::select::dropdown("", vec![Entry::item("Clear filters", "", ())])
+            .glyph(Glyph::ADD)
+            .name("Filter")
+    };
+
+    vec![
+        cell("Closed", "1", "rest", formats(Some("PDF")).into()),
+        cell(
+            "Closed",
+            "2",
+            "hover",
+            formats(Some("PDF")).status(state::Status::Hover).into(),
+        ),
+        cell(
+            "Closed",
+            "3",
+            "pressed",
+            formats(Some("PDF")).status(state::Status::Pressed).into(),
+        ),
+        cell("More", "1", "focus", formats(Some("PDF")).focused().into()),
+        cell(
+            "More",
+            "2",
+            "disabled",
+            select(FORMATS, Some("PDF")).width(W).into(),
+        ),
+        cell(
+            "More",
+            "3",
+            "a long value",
+            select([long], Some(long)).width(W).on_select(|_| ()).into(),
+        ),
+        cell(
+            "Words",
+            "1",
+            "nothing chosen",
+            formats(None).placeholder("Choose a format").into(),
+        ),
+        cell(
+            "Words",
+            "2",
+            "with an icon",
+            formats(Some("Web page")).icons(icon).into(),
+        ),
+        cell(
+            "Words",
+            "3",
+            "ghost",
+            formats(Some("PDF"))
+                .variant(crate::form::Variant::Ghost)
+                .into(),
+        ),
+        // A menu of several sections with the face of a select: filters, folders.
+        cell("Menu face", "1", "rest", filters().into()),
+        cell(
+            "Menu face",
+            "2",
+            "hover",
+            filters().status(state::Status::Hover).into(),
+        ),
+        cell(
+            "Menu face",
+            "3",
+            "open",
+            Scripted::settled(
+                filters().into(),
+                vec![iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Left,
+                ))],
+                plate,
+            ),
+        ),
+        cell("Icon face", "1", "rest", icon_face().into()),
+        cell("Icon face", "2", "on", icon_face().checked(true).into()),
+        cell(
+            "Icon face",
+            "3",
+            "ghost",
+            icon_face().variant(crate::form::Variant::Ghost).into(),
+        ),
+        cell(
+            "Open",
+            "1",
+            "open",
+            opened(formats(Some("Plain text")), plate),
+        ),
+        cell(
+            "Open",
+            "2",
+            "open, with icons",
+            opened(formats(Some("Web page")).icons(icon), plate),
+        ),
+        cell(
+            "Open",
+            "3",
+            "open, an option that cannot be chosen",
+            opened(
+                formats(Some("PDF")).entry(|format, entry| {
+                    if *format == "Spreadsheet" {
+                        entry.unavailable("no data")
+                    } else {
+                        entry
+                    }
+                }),
+                plate,
+            ),
+        ),
+    ]
+}
+
+fn menus() -> Vec<Specimen> {
+    use menu::Entry;
+    const W: f32 = 200.0;
+    let plain = || -> Vec<Entry<()>> {
+        vec![
+            Entry::item("Cut", "Ctrl+X", ()),
+            Entry::item("Copy", "Ctrl+C", ()),
+            Entry::check("Snap", "", true, ()),
+            Entry::Rule,
+            Entry::item("Undo", "Ctrl+Z", ()).note("Moved"),
+            Entry::item("Paste", "Ctrl+V", ()).disabled(true),
+            Entry::item("Select all", "Ctrl+A", ()).unavailable("empty"),
+            Entry::Gap,
+            Entry::group("View"),
+            Entry::sub("Zoom", vec![Entry::item("100 %", "", ())]).note("100 %"),
+        ]
+    };
+    let icons = || -> Vec<Entry<()>> {
+        vec![
+            Entry::item("Open", "Ctrl+O", ()),
+            Entry::check("Pinned", "", true, ()),
+            Entry::item("Close", "Ctrl+W", ()).icon(Glyph::CLOSE),
+        ]
+    };
+    let long = || -> Vec<Entry<()>> {
+        (1..=20)
+            .map(|n| Entry::item(format!("Item {n}"), "Ctrl+K", ()))
+            .collect()
+    };
+    // A long list with its search: what the window shows for `typed` (`select(..).search`).
+    let searched = |typed: &'static str| -> Vec<Entry<()>> {
+        std::iter::once(Entry::search(
+            typed,
+            menu::SearchWords::new("Search", "No matches"),
+            |_| (),
+        ))
+        .chain(
+            (1..=40)
+                .filter(|n| n.to_string().contains(typed))
+                .map(|n| Entry::item(format!("Item {n}"), "Ctrl+K", ())),
+        )
+        .collect()
+    };
+    // The list a window drives: twenty rows in two groups, every third starred, the ninth ticked.
+    let stars = |only: bool, mouse: Option<iced::Point>| -> Element<'static, ()> {
+        let mut entries = vec![
+            Entry::search("", menu::SearchWords::new("Search", "No matches"), |_| ()).only(
+                Glyph::STAR_FILLED,
+                only,
+                "Only favourites",
+                (),
+            ),
+        ];
+        for (at, group) in ["First", "Second"].into_iter().enumerate() {
+            entries.push(Entry::group(group));
+            entries.extend(
+                (at * 10 + 1..=at * 10 + 10)
+                    .filter(|n| !only || n % 3 == 0)
+                    .map(|n| {
+                        Entry::check(format!("Item {n}"), "", n == 9, ()).star(
+                            n % 3 == 0,
+                            "Favourite",
+                            (),
+                        )
+                    }),
+            );
+        }
+        let list = menu::list(entries, W).height(menu::height_for(10, 1));
+        let list: Element<'static, ()> = container(list).width(W).into();
+        match mouse {
+            Some(at) => Scripted::settled(
+                list,
+                vec![iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                    position: at,
+                })],
+                at,
+            ),
+            None => list,
+        }
+    };
+    // Where the middle of the plain row `k` is, from the top left of the box.
+    let row_at = |k: usize| iced::Point::new(100.0, 6.0 + 20.0 * k as f32 + 10.0);
+    let moved =
+        |at: iced::Point| iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at });
+
+    let cell = |row: &'static str,
+                state: &'static str,
+                caption: &'static str,
+                left: f32,
+                view: Element<'static, ()>| Specimen {
+        row,
+        state: state.to_owned(),
+        view: container(column![
+            text(caption)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim()),
+            container(view).padding(iced::Padding {
+                top: 8.0,
+                left,
+                ..iced::Padding::ZERO
+            }),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(4)
+        .into(),
+    };
+    let still = |entries, hover| menu::open_view(entries, W, hover);
+
+    let tipped = vec![
+        Entry::item("Cut", "Ctrl+X", ()),
+        Entry::item("Copy", "Ctrl+C", ()).tip("Puts a copy on the clipboard"),
+        Entry::item("Paste", "Ctrl+V", ()),
+    ];
+    let with_sub = vec![
+        Entry::item("Cut", "Ctrl+X", ()),
+        Entry::item("Copy", "Ctrl+C", ()),
+        Entry::sub(
+            "Arrange",
+            vec![
+                Entry::item("To front", "", ()),
+                Entry::item("To back", "", ()),
+                Entry::item("Align left", "", ()),
+            ],
+        ),
+        Entry::item("Paste", "Ctrl+V", ()),
+    ];
+    let field = vec![
+        Entry::item("Cut", "Ctrl+X", ()),
+        Entry::edit("Draft 2", "F2", |_| (), (), ()),
+        Entry::item("Paste", "Ctrl+V", ()),
+    ];
+    // Items that stand for things with colours of their own: a dot each in the icon column.
+    let dots = vec![
+        Entry::check("Off", "", false, ()),
+        Entry::group("Follow"),
+        Entry::item("North", "", ()).dot(demo(0)),
+        Entry::item("South", "", ()).dot(demo(1)),
+        Entry::item("East", "", ())
+            .dot(demo(2))
+            .unavailable("itself"),
+    ];
+
+    vec![
+        cell("Menu", "1", "rest", 0.0, still(plain(), None)),
+        cell("Menu", "2", "hover", 0.0, still(plain(), Some(1))),
+        cell("Menu", "3", "icons", 0.0, still(icons(), Some(2))),
+        cell(
+            "Rows",
+            "1",
+            "hover on a disabled item",
+            0.0,
+            still(plain(), Some(5)),
+        ),
+        cell("Rows", "2", "a row with a field", 0.0, still(field, None)),
+        cell("Dots", "1", "dots of colour", 0.0, still(dots, Some(2))),
+        // A context menu open on a row: the row it is about keeps a ring of the selection colour.
+        cell(
+            "Dots",
+            "2",
+            "a context menu's target",
+            0.0,
+            Scripted::of(
+                menu::context_entries(
+                    crate::parts::list_row::list_row("North").on_press(()),
+                    vec![
+                        Entry::item("Rename", "F2", ()),
+                        Entry::item("Remove", "Del", ()),
+                    ],
+                )
+                .marks_target()
+                .into(),
+                vec![
+                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                        iced::mouse::Button::Right,
+                    )),
+                    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                        iced::mouse::Button::Right,
+                    )),
+                ],
+                iced::Point::new(60.0, 10.0),
+            ),
+        ),
+        cell(
+            "Rows",
+            "3",
+            "the tip of an item",
+            210.0,
+            Scripted::of(still(tipped, Some(1)), vec![moved(row_at(1))], row_at(1)),
+        ),
+        cell(
+            "Open",
+            "1",
+            "a submenu",
+            0.0,
+            Scripted::of(still(with_sub, None), vec![moved(row_at(2))], row_at(2)),
+        ),
+        cell(
+            "Open",
+            "2",
+            "a long list, at the top",
+            0.0,
+            still(long(), None),
+        ),
+        cell(
+            "Open",
+            "3",
+            "a long list, scrolled, a row lit",
+            0.0,
+            Scripted::of(
+                still(long(), Some(9)),
+                vec![iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -80.0 },
+                })],
+                // Over the bar: the wheel scrolls, and no row is under the mouse on the way.
+                iced::Point::new(W - 14.0, row_at(5).y),
+            ),
+        ),
+        // The search of a long list: empty, typed (the window keeps the rows found),
+        // and a row of the found ones lit.
+        cell(
+            "Search",
+            "1",
+            "a search, empty",
+            0.0,
+            still(searched(""), None),
+        ),
+        cell(
+            "Search",
+            "2",
+            "typed, scrolled down",
+            0.0,
+            Scripted::of(
+                still(searched("1"), None),
+                vec![iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -200.0 },
+                })],
+                // Over the bar: the wheel scrolls the rows; the search stays above them.
+                iced::Point::new(W - 14.0, row_at(6).y),
+            ),
+        ),
+        cell(
+            "Search",
+            "3",
+            "nothing found",
+            0.0,
+            still(searched("zz"), None),
+        ),
+        // The list a window drives: at its tick, with stars and the key beside the search.
+        cell("List", "1", "at its tick, stars", 0.0, stars(false, None)),
+        cell(
+            "List",
+            "2",
+            "a star on the row under the mouse",
+            0.0,
+            stars(false, Some(row_at(2))),
+        ),
+        cell("List", "3", "only the starred", 0.0, stars(true, None)),
+        // Right of the star: the padding of the row and of the box, and the bar.
+        cell(
+            "List",
+            "4",
+            "the mouse on the star",
+            0.0,
+            stars(false, Some(iced::Point::new(W - 37.0, row_at(2).y))),
+        ),
+    ]
+}
+
+/// A specimen that has lived through a few events: the first frame hands `events` to the part with
+/// the mouse at `at` (from the part's top left corner), so a sheet shows what only the mouse opens
+/// or moves: a submenu, a tip, a scrolled list.
+struct Scripted {
+    content: Element<'static, ()>,
+    events: Vec<iced::Event>,
+    at: iced::Point,
+    /// Where the mouse is at each event (empty: at `at` for all); the mouse ends at `at`.
+    path: Vec<iced::Point>,
+    /// The events happened long enough ago for their motion to be over, and the mouse is still
+    /// where they left it.
+    settled: bool,
+}
+
+impl Scripted {
+    /// The same as [`Scripted::of`], but the frame is taken after the press circle and the fades
+    /// have run out, with the mouse still at `at`.
+    fn settled(
+        content: Element<'static, ()>,
+        events: Vec<iced::Event>,
+        at: iced::Point,
+    ) -> Element<'static, ()> {
+        Element::new(Self {
+            content,
+            events,
+            at,
+            path: Vec::new(),
+            settled: true,
+        })
+    }
+
+    /// A hand that moves: each event with the mouse at its own point (a drag), the frame taken with
+    /// the mouse at the last point.
+    fn walked(
+        content: Element<'static, ()>,
+        steps: Vec<(iced::Event, iced::Point)>,
+    ) -> Element<'static, ()> {
+        let at = steps.last().map_or(iced::Point::ORIGIN, |(_, at)| *at);
+        let (events, path) = steps.into_iter().unzip();
+        Element::new(Self {
+            content,
+            events,
+            at,
+            path,
+            settled: true,
+        })
+    }
+
+    fn of(
+        content: Element<'static, ()>,
+        events: Vec<iced::Event>,
+        at: iced::Point,
+    ) -> Element<'static, ()> {
+        Element::new(Self {
+            content,
+            events,
+            at,
+            path: Vec::new(),
+            settled: false,
+        })
+    }
+}
+
+impl iced::advanced::Widget<(), Theme, iced::Renderer> for Scripted {
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn state(&self) -> iced::advanced::widget::tree::State {
+        iced::advanced::widget::tree::State::new(false)
+    }
+
+    fn tag(&self) -> iced::advanced::widget::tree::Tag {
+        iced::advanced::widget::tree::Tag::of::<bool>()
+    }
+
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        vec![iced::advanced::widget::Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, ()>,
+        viewport: &iced::Rectangle,
+    ) {
+        let done = tree.state.downcast_mut::<bool>();
+        if *done {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            return;
+        }
+        *done = true;
+        // A tip waits for the mouse to rest; a sheet is one frame.
+        #[cfg(any(test, feature = "testing"))]
+        crate::tip::hurry(true);
+        let at = layout.position() + (self.at - iced::Point::ORIGIN);
+        #[cfg(any(test, feature = "testing"))]
+        if self.settled {
+            let ago = crate::motion::RIPPLE * 2;
+            crate::motion::freeze(crate::motion::now().checked_sub(ago));
+        }
+        for (k, event) in self.events.iter().chain(std::iter::once(event)).enumerate() {
+            let mut messages = Vec::new();
+            let mut own = iced::advanced::Shell::new(&mut messages);
+            let here = self.path.get(k).map_or(at, |point| {
+                layout.position() + (*point - iced::Point::ORIGIN)
+            });
+            // What the mouse opened is shown open, not on its way.
+            #[cfg(any(test, feature = "testing"))]
+            crate::testing::set_motion(
+                self.settled
+                    || !matches!(
+                        event,
+                        iced::Event::Mouse(
+                            iced::mouse::Event::ButtonPressed(_)
+                                | iced::mouse::Event::CursorMoved { .. }
+                        )
+                    ),
+            );
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                iced::mouse::Cursor::Available(here),
+                renderer,
+                clipboard,
+                &mut own,
+                viewport,
+            );
+        }
+        #[cfg(any(test, feature = "testing"))]
+        {
+            crate::tip::hurry(false);
+            crate::testing::set_motion(true);
+            if self.settled {
+                crate::motion::freeze(None);
+            }
+        }
+        shell.invalidate_layout();
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        let cursor = if self.settled {
+            iced::mouse::Cursor::Available(layout.position() + (self.at - iced::Point::ORIGIN))
+        } else {
+            cursor
+        };
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &iced::Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, (), Theme, iced::Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+/// Icons of the row sheets: a folder and a sheet of paper.
+const FOLDER: Glyph = Glyph::line("folder", "M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z");
+const PAPER: Glyph = Glyph::line("paper", "M4.5 2.5h4.5l2.5 2.5v8.5h-7zM9 2.5v2.5h2.5");
+
+/// A cell of the row sheets: what it shows in words, and under them the rows, 240 wide.
+fn rows_cell(
+    row: &'static str,
+    state: &'static str,
+    caption: &'static str,
+    rows: Vec<Element<'static, ()>>,
+) -> Specimen {
+    Specimen {
+        row,
+        state: state.to_owned(),
+        view: container(column![
+            text(caption)
+                .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+                .color(theme::text_dim()),
+            container(
+                column(rows)
+                    .width(240)
+                    .spacing(crate::standard::LIST_ROW.live().gap)
+            )
+            .padding(iced::Padding {
+                top: 8.0,
+                ..iced::Padding::ZERO
+            }),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(4)
+        .into(),
+    }
+}
+
+/// A list row in each of its states, and with what it can hold.
+fn list_rows() -> Vec<Specimen> {
+    use crate::parts::list_row::list_row;
+    let plain = |status| {
+        list_row("Quarterly report")
+            .icon(PAPER)
+            .note("2 MB")
+            .status(status)
+            .on_press(())
+    };
+    let one = |row, state, caption, part: crate::parts::list_row::ListRow<'static, ()>| {
+        rows_cell(row, state, caption, vec![part.into()])
+    };
+    vec![
+        one("Row", "1", "rest", plain(state::Status::Rest)),
+        one("Row", "2", "hover", plain(state::Status::Hover)),
+        one("Row", "3", "disabled", plain(state::Status::Disabled)),
+        one(
+            "Chosen",
+            "1",
+            "chosen",
+            plain(state::Status::Rest).checked(true),
+        ),
+        one(
+            "Chosen",
+            "2",
+            "chosen, hover",
+            plain(state::Status::Hover).checked(true),
+        ),
+        one(
+            "Chosen",
+            "3",
+            "chosen, disabled",
+            plain(state::Status::Disabled).checked(true),
+        ),
+        one(
+            "Found",
+            "1",
+            "just found",
+            plain(state::Status::Rest).found(1.0),
+        ),
+        one(
+            "Found",
+            "2",
+            "found, going out",
+            plain(state::Status::Rest).found(0.4),
+        ),
+        one(
+            "Found",
+            "3",
+            "found and chosen",
+            plain(state::Status::Rest).checked(true).found(1.0),
+        ),
+        one(
+            "Words",
+            "1",
+            "words alone",
+            list_row("Quarterly report")
+                .status(state::Status::Rest)
+                .on_press(()),
+        ),
+        one(
+            "Words",
+            "2",
+            "a long name",
+            list_row("Quarterly report for the northern region, final")
+                .icon(PAPER)
+                .note("2 MB")
+                .status(state::Status::Rest)
+                .on_press(()),
+        ),
+        one(
+            "Words",
+            "3",
+            "a part at the end, hover",
+            list_row("Quarterly report for the northern region")
+                .icon(PAPER)
+                .trailing(icon::view(Glyph::CLOSE, chevron::CELL, theme::text_dim()))
+                .status(state::Status::Hover)
+                .on_press(()),
+        ),
+    ]
+}
+
+/// All the look's tokens as swatches, five in a row.
+fn swatches() -> Vec<Specimen> {
+    let m = look::with(|look| look.materials);
+    let rows: [(&'static str, [(&'static str, Color); 5]); 4] = [
+        (
+            "Surface",
+            [
+                ("base", m.base),
+                ("raise", m.raise),
+                ("tray", m.tray),
+                ("status", m.status),
+                ("edge", m.island_edge),
+            ],
+        ),
+        (
+            "Text and lines",
+            [
+                ("t1", m.t1),
+                ("t2", m.t2),
+                ("t3", m.t3),
+                ("icon", m.icon),
+                ("hair", m.hair),
+            ],
+        ),
+        (
+            "Signal",
+            [
+                ("live", m.live),
+                ("danger", look::with(|look| look.colors.danger)),
+                ("sel", m.sel),
+                ("warning", look::with(|look| look.colors.warning)),
+                ("hover", m.hover),
+            ],
+        ),
+        (
+            "Own",
+            [
+                ("demo-1", demo(0)),
+                ("demo-2", demo(1)),
+                ("demo-3", demo(2)),
+                ("demo-4", demo(3)),
+                ("demo-5", demo(4)),
+            ],
+        ),
+    ];
+    let mut all = Vec::new();
+    for (row, swatches) in rows {
+        for (at, (name, color)) in swatches.into_iter().enumerate() {
+            all.push(Specimen {
+                row,
+                state: (at + 1).to_string(),
+                view: swatches::swatch(name, color),
+            });
+        }
+    }
+    all
+}
+
+/// Backing of an "on an island" specimen: `raise`, and none on a reference sheet.
+fn island_ground() -> Option<Color> {
+    (!BARE.get()).then(|| look::with(|look| look.materials.raise))
+}
+
+/// A specimen on an island (`raise`): knobs and sliders live on panels.
+fn on_island(view: Element<'static, ()>) -> Element<'static, ()> {
+    let raise = island_ground();
+    container(view)
+        .center(Length::Fill)
+        .style(move |_: &Theme| container::Style {
+            background: raise.map(Into::into),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A specimen cell: the view centered, `width` wide.
+fn control_cell(view: Element<'static, ()>, width: f32) -> Element<'static, ()> {
+    container(container(view).width(Length::Fixed(width)))
+        .center(Length::Fill)
+        .into()
+}
+
+/// Width of the top bar specimen: half a window and help with a mark, without the command field.
+const TOP_BAR_W: f32 = 900.0;
+
+/// Width of the editor header group specimen: four groups with captions and room at the edges.
+const TOOL_GROUP_W: f32 = 600.0;
+
+/// A bar of keys in groups with rules between them, as an application's top bar; `on` lights the
+/// keys that can be on, `recording` the key that records.
+fn top_bar_specimen(width: f32, on: bool, recording: bool) -> Element<'static, ()> {
+    use parts::key::key;
+    use parts::top_bar::{Piece, body, group, line, rule};
+    let lit = |icon: Glyph| -> Element<'static, ()> { key(icon).checked(on).on_press(()).into() };
+    let flat = |icon: Glyph| -> Element<'static, ()> { key(icon).on_press(()).into() };
+    let record: Element<'static, ()> = key(Glyph::CLOSE)
+        .checked(recording)
+        .tone(if recording { Tone::Live } else { Tone::Neutral })
+        .on_press(())
+        .into();
+    container(body(line([
+        Piece::from(group([
+            flat(Glyph::CHEVRON_LEFT),
+            flat(Glyph::CHEVRON_RIGHT),
+        ])),
+        Piece::from(rule()),
+        Piece::from(group([lit(Glyph::CHECK), record, lit(Glyph::CHEVRON_UP)])),
+        Piece::from(rule()),
+        Piece::from(group([flat(Glyph::CHEVRON_DOWN)])),
+    ])))
+    .width(width)
+    .into()
+}
+
+/// Groups of keys in trays with captions, as a tool strip; `on` lights the first key of each
+/// group, without `captions` the groups stand bare, as in a tight row.
+fn tool_group_specimen(on: bool, captions: bool) -> Element<'static, ()> {
+    use parts::key::key;
+    use parts::tool_group::{group, line};
+    let keys = |icons: &[Glyph]| -> Vec<Element<'static, ()>> {
+        icons
+            .iter()
+            .enumerate()
+            .map(|(at, &icon)| key(icon).checked(on && at == 0).on_press(()).into())
+            .collect()
+    };
+    let words = |caption: &'static str| captions.then_some(caption);
+    line([
+        group(words("VIEW"), keys(&[Glyph::CHECK, Glyph::CLOSE])),
+        group(
+            words("MOVE"),
+            keys(&[Glyph::CHEVRON_LEFT, Glyph::CHEVRON_UP, Glyph::CHEVRON_RIGHT]),
+        ),
+    ])
+    .into()
+}
+
+thread_local! {
+    /// A sheet that lays specimens straight on the panel, without the island under them; the
+    /// application's theme sheet sets it, the kit's own sheets never do.
+    static BARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The window's ground under a specimen.
+fn workspace(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(theme::workspace().into()),
+        ..container::Style::default()
+    }
+}
+
+/// The gap around a sheet and between its cells, logical pixels.
+const PAD: f32 = 12.0;
+const GAP: f32 = 8.0;
+/// The column of row names and the line of state names.
+const LABEL_W: f32 = 120.0;
+const HEADER_H: f32 = 20.0;
+
+/// The names of a sheet's rows and columns, in the order they first come.
+fn dimensions(specimens: &[Specimen]) -> (Vec<&'static str>, Vec<String>) {
+    let mut rows = Vec::new();
+    let mut columns: Vec<String> = Vec::new();
+    for specimen in specimens {
+        if !rows.contains(&specimen.row) {
+            rows.push(specimen.row);
+        }
+        if !columns.contains(&specimen.state) {
+            columns.push(specimen.state.clone());
+        }
+    }
+    (rows, columns)
+}
+
+/// The logical size of a part's sheet: just the grid.
+pub fn sheet_size(part: &Part) -> Size {
+    let (rows, columns) = dimensions(&(part.specimens)());
+    let width = 2.0 * PAD + LABEL_W + columns.len() as f32 * (part.cell.0 + GAP);
+    let height = 2.0 * PAD + HEADER_H + rows.len() as f32 * (part.cell.1 + GAP);
+    Size::new(width.ceil(), height.ceil())
+}
+
+/// The colour a part's sheet lies on: the panel or the window's base.
+pub fn ground(part: &Part) -> Color {
+    look::with(|look| match part.ground {
+        Ground::Panel => theme::panel(),
+        Ground::Base => look.materials.base,
+    })
+}
+
+/// A part's sheet: its specimens in a grid, a row per `row` and a column per `state`, with
+/// their names; an empty cell where a row has no such state.
+pub fn sheet(part: &Part) -> Element<'static, ()> {
+    let mut specimens = (part.specimens)();
+    let (rows, columns) = dimensions(&specimens);
+    let (w, h) = part.cell;
+    let label = |words: String| {
+        text(words)
+            .size(crate::standard::text(crate::standard::scale::TEXT_SM))
+            .color(theme::text_dim())
+    };
+    let mut header = row![container(text("")).width(LABEL_W)].spacing(GAP);
+    for state in &columns {
+        header = header.push(container(label(state.clone())).width(w));
+    }
+    let mut grid = column![container(header).height(HEADER_H)].spacing(GAP);
+    for name in rows {
+        let mut line =
+            row![container(label(name.to_owned())).width(LABEL_W).center_y(h)].spacing(GAP);
+        for state in &columns {
+            let at = specimens
+                .iter()
+                .position(|specimen| specimen.row == name && &specimen.state == state);
+            let view: Element<'static, ()> = match at {
+                Some(at) => specimens.remove(at).view,
+                None => text("").into(),
+            };
+            line = line.push(container(view).width(w).height(h).center(Length::Fill));
+        }
+        grid = grid.push(line);
+    }
+    container(grid).padding(PAD).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+    use crate::testing::golden::{Files, References};
+    use crate::testing::{self, Choice, Theme as ThemeName};
+
+    fn golden_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
+    }
+
+    /// The sheets that differ where the letters are drawn by a patched iced, as in the
+    /// workspace the kit is developed in. Only the sheets that differ from
+    /// `golden/` are here.
+    const PATCHED_SET: &str = "patched";
+
+    /// Does this build draw with the patched iced? The workspace says so in `.cargo/config.toml`
+    /// (`LUMORA_KIT_TEXT = "patched"`); a copy of the crate on its own builds with the real iced
+    /// and has no such line.
+    fn patched() -> bool {
+        std::env::var("LUMORA_KIT_TEXT").is_ok_and(|set| set == PATCHED_SET)
+    }
+
+    /// The reference sheets of this build. A build on its own has the main set; a patched one has
+    /// the patched set laid over it, so the main set stays what the real iced draws.
+    fn references() -> References {
+        let files = Files {
+            read: testing::read_png,
+            write: testing::write_png,
+            picture: testing::write_png,
+        };
+        if patched() {
+            let diff = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../render-out/golden-diff/lumora-kit");
+            References::new(golden_dir(), diff, "LUMORA_BLESS", files)
+                .over(golden_dir().join(PATCHED_SET))
+        } else {
+            let diff = std::env::temp_dir().join("lumora-kit-golden-diff");
+            References::new(golden_dir(), diff, "LUMORA_BLESS", files)
+        }
+    }
+
+    /// Parts that take the mouse, and whether they can be switched on (`:checked`).
+    const INTERACTIVE: [(&str, bool); 15] = [
+        ("key", true),
+        ("word", true),
+        ("chips", true),
+        ("tab", true),
+        ("segment", true),
+        ("check", true),
+        ("controls", true),
+        ("choice_card", true),
+        ("swatch_pick", true),
+        ("knob", false),
+        ("fader", false),
+        ("slider", false),
+        ("controls_slider", false),
+        ("link", false),
+        ("name_field", false),
+    ];
+
+    /// Parts that carry a [`Tone`]: the toggle and the button.
+    const TONED: [(&str, &str); 2] = [("key", "Key"), ("word", "Word")];
+
+    /// Like the pseudo-classes of a style sheet, every part that takes the mouse shows every state
+    /// (`rest`, `hover`, `pressed`, `disabled`) and, if it can be on, the same switched on; the
+    /// toggle and the button show every tone.
+    #[test]
+    fn every_part_shows_its_states_and_tones() {
+        let mut missing = Vec::new();
+        for (name, checkable) in INTERACTIVE {
+            let part = CATALOG
+                .iter()
+                .find(|part| part.name == name)
+                .expect("an interactive part has a row");
+            let specimens = (part.specimens)();
+            let (rows, columns) = dimensions(&specimens);
+            for (state, _) in poses(checkable) {
+                if !columns.contains(&state) {
+                    missing.push(format!("{name}: no column `{state}`"));
+                }
+            }
+            if let Some((_, row)) = TONED.iter().find(|(part, _)| *part == name) {
+                for tone in Tone::ALL {
+                    let wanted = tone_row(row, tone);
+                    if !rows.contains(&wanted) {
+                        missing.push(format!("{name}: no row `{wanted}`"));
+                    }
+                    for (state, _) in poses(true) {
+                        let shown = specimens
+                            .iter()
+                            .any(|specimen| specimen.row == wanted && specimen.state == state);
+                        if !shown {
+                            missing.push(format!("{name}: `{wanted}` has no `{state}`"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
+    /// Every part of the core has a row in the catalog: a part file without one fails here.
+    #[test]
+    fn every_part_has_a_row() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/parts");
+        let named: Vec<&str> = CATALOG.iter().map(|part| part.name).collect();
+        // Not parts to look at: pieces of other parts (`mod`, `field`, `number`).
+        let pieces = ["mod", "field", "number"];
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("parts") {
+            let path = entry.expect("file").path();
+            let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            if path.extension().is_some_and(|ext| ext == "rs")
+                && !pieces.contains(&name)
+                && !named.contains(&name)
+            {
+                missing.push(name.to_owned());
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "parts without a row in the catalog: {missing:?}"
+        );
+    }
+
+    /// The kit's reference sheets: every part of the catalog in the samples Dark and Light at
+    /// ×1, against `golden/<part>-<theme>.png` — drawn with the real iced, as a user of the crate
+    /// has it; in the program's workspace, where iced is patched, `golden/patched/` has
+    /// the sheets that differ (`LUMORA_BLESS=1` writes them anew in the set of the build; the main
+    /// set is made the same way in a copy of the crate on its own). The look of the parts is the kit's own:
+    /// an application that changes it sees it here first.
+    #[test]
+    fn every_part_matches_its_sheet() {
+        // The package on crates.io has no sheets (`exclude` in Cargo.toml): nothing to compare.
+        if !golden_dir().is_dir() {
+            return;
+        }
+        let references = references();
+        let mut failures = Vec::new();
+        // A sample is painted on the spot: a sheet does not depend on when its thread is done.
+        crate::cast::inline(true);
+        for theme in ThemeName::EVERY {
+            testing::update(|choice| {
+                *choice = Choice {
+                    theme,
+                    ..Choice::default()
+                };
+            });
+            for part in CATALOG {
+                let size = sheet_size(part);
+                let actual = testing::program(sheet(part), size, ground(part), (0.0, 0.0));
+                let name = format!("{}-{}", part.name, theme.name().to_lowercase());
+                failures.extend(references.check(&name, &actual).err());
+            }
+        }
+        testing::rebuild();
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+}

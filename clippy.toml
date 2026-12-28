@@ -1,0 +1,17 @@
+# The kit's own view guard: colours, fonts and time come from one place each, the rest of the code
+# takes them from there. Colours are made by the theme (`theme/`) and the look (`scheme.rs`), fonts
+# are data of the palette, time is the window clock (`motion`). An exception is
+# `#[allow(clippy::disallowed_methods, reason = "…")]` at the place.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+
+disallowed-methods = [
+    { path = "iced::Color::from_rgb", reason = "colours come from the look (`scheme::Look`) and the theme palette" },
+    { path = "iced::Color::from_rgba", reason = "colours come from the look (`scheme::Look`) and the theme palette" },
+    { path = "iced::Color::from_rgb8", reason = "colours come from the look (`scheme::Look`) and the theme palette" },
+    { path = "iced::Color::from_rgba8", reason = "colours come from the look (`scheme::Look`) and the theme palette" },
+    { path = "iced::Color::from_linear_rgba", reason = "colours come from the look (`scheme::Look`) and the theme palette" },
+    { path = "iced::Font::with_name", reason = "fonts are data of the palette (`fonts::Fonts`)" },
+    { path = "std::time::Instant::now", reason = "the window has one clock, `motion`: tests freeze it" },
+]
