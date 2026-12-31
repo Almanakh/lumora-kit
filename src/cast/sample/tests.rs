@@ -412,3 +412,17 @@ fn a_look_shows_its_lit_edge() {
     });
     assert!(above > 40 && beside > 20, "{above} {beside}");
 }
+
+/// Without an icon the colour of the sound is a strip at the edge of the list, as high as the clip.
+#[test]
+fn a_plain_sample_has_a_strip_in_place_of_the_tile() {
+    let palette = Palette::dark();
+    let frame = frame(plain(palette).series(2), 1.0);
+    let colour = palette.tokens.series[2];
+    for (x, y) in [(16, 40), (18, 59), (30, 53)] {
+        assert!(near(dot(&frame, x, y), colour), "{x}, {y}");
+    }
+    for (x, y) in [(19, 50), (24, 45), (17, 61)] {
+        assert!(!near(dot(&frame, x, y), colour), "{x}, {y}");
+    }
+}

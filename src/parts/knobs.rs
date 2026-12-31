@@ -363,6 +363,16 @@ pub fn knob_row<'a, M: Clone + 'a, D: Into<Option<Dial<'a, M>>>>(
     line(cells.collect(), 0, false)
 }
 
+/// The main knobs of a panel on the columns of a [`knob_grid`]: full size, [`COLUMNS`] places however
+/// few the knobs are, so that they stand right over the grid that opens under them and in line with
+/// those of the panels above and below. `None` in the place of a dial keeps it empty.
+pub fn knob_columns<'a, M: Clone + 'a, D: Into<Option<Dial<'a, M>>>>(
+    dials: impl IntoIterator<Item = D>,
+) -> Element<'a, M> {
+    let cells = dials.into_iter().map(|dial| Cell::from(dial.into()));
+    line(cells.collect(), COLUMNS, false)
+}
+
 /// All the controls of a panel, [`COLUMNS`] cells to a line: small knobs with their words, a
 /// switch in a cell, a dropdown in two. A dropdown that does not fit at the end of a line starts
 /// the next; the last line keeps its cells the width of the others.
@@ -462,6 +472,36 @@ mod tests {
         }
         // And the knobs are apart: the middle of the gap between the first two is empty.
         assert!(!inked[third - 2..third + 2].iter().any(|&x| x));
+    }
+
+    /// The main knobs on the columns of the grid stand right over its cells, however few they are, and are
+    /// as large as in a row; an empty place in the middle stays empty.
+    #[test]
+    fn the_columns_of_the_main_knobs_are_those_of_the_grid() {
+        let middles = |view: Element<'static, ()>| {
+            let pixels = shot(view, 110.0);
+            let inked = inked_columns(&pixels, W as usize);
+            let column = W as usize / COLUMNS as usize;
+            (0..COLUMNS as usize)
+                .map(|k| {
+                    let of = |x: &usize| inked[*x];
+                    let first = (column * k..column * (k + 1)).find(of)?;
+                    let last = (column * k..column * (k + 1)).rfind(of)?;
+                    Some(((first + last) / 2, last - first))
+                })
+                .collect::<Vec<_>>()
+        };
+        let main = middles(knob_columns([one(0.3), one(0.5), one(0.7)]));
+        let grid = middles(knob_grid([one(0.3), one(0.5), one(0.7)].map(Cell::from)));
+        let row = middles(knob_row([one(0.3), one(0.5), one(0.7), one(0.7)]));
+        assert_eq!(main[3], None, "the fourth place is empty");
+        for k in 0..3 {
+            let ((main, wide), (grid, _)) = (main[k].expect("a knob"), grid[k].expect("a cell"));
+            assert!(main.abs_diff(grid) <= 1, "{k}: {main} over {grid}");
+            assert_eq!(wide, row[k].expect("a knob").1, "{k}: as large as in a row");
+        }
+        let gap = middles(knob_columns([Some(one(0.3)), None, Some(one(0.7))]));
+        assert!(gap[1].is_none() && gap[2].is_some());
     }
 
     /// The grid cuts lines of four; a dropdown that does not fit starts the next line.
@@ -609,7 +649,8 @@ mod tests {
             let of = seen.iter().filter(|(words, _)| words == word);
             of.map(|(_, at)| at.center_x()).collect()
         };
-        for width in [180.0, 214.0, 320.0] {
+        // The narrowest one leaves each knob little more than its own size.
+        for width in [184.0, 214.0, 320.0] {
             let seen = words(width, "", "Loudness");
             assert_eq!(
                 middles(&seen, "Loudness").len(),

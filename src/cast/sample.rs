@@ -54,6 +54,10 @@ const LIST: Rectangle = at(16.0, 36.0, 30.0, 104.0);
 const WELL: Rectangle = at(50.0, 36.0, 150.0, 104.0);
 /// The tile of the sound and its clip.
 const TILE: Rectangle = at(21.0, 40.0, 20.0, 20.0);
+/// Without an icon ([`plain`]): the strip of the sound's colour at the edge of the list, as high as its
+/// clip, and the bar of its volume.
+const STRIP: Rectangle = at(16.0, 40.0, 3.0, 20.0);
+const VOLUME: Rectangle = at(23.0, 52.0, 18.0, 3.0);
 const CLIP: Rectangle = at(55.0, 40.0, 96.0, 20.0);
 /// The smoked glass of a plate on a ground of its own ([`Small::ground`]), for a look that has both: over it
 /// the plate is clear, so that the ground is seen, as it is at the foot of a panel.
@@ -85,8 +89,17 @@ const fn at(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
 /// choices — scale, textures — are those of the window it lies in.
 pub fn sample(palette: Palette, sound: impl Into<Icon>) -> Sample {
     Sample {
+        sound: Some(sound.into()),
+        ..plain(palette)
+    }
+}
+
+/// [`sample`] for an application whose sounds have no icon: the colour of the sound is a strip at the edge
+/// of the list, beside the bar of its volume.
+pub fn plain(palette: Palette) -> Sample {
+    Sample {
         palette,
-        sound: sound.into(),
+        sound: None,
         series: 0,
         clip: None,
         from: None,
@@ -155,11 +168,11 @@ impl PartialEq for Small {
     }
 }
 
-/// The sample made by [`sample`].
+/// The sample made by [`sample`] or [`plain`].
 #[derive(Debug, Clone, Copy)]
 pub struct Sample {
     palette: Palette,
-    sound: Icon,
+    sound: Option<Icon>,
     series: usize,
     clip: Option<[Color; 2]>,
     from: Option<Point>,
@@ -271,6 +284,8 @@ impl Samples {
 struct Order {
     palette: Palette,
     choice: Options,
+    /// The sound has a tile with an icon.
+    tile: bool,
     series: usize,
     clip: Option<[Color; 2]>,
     /// The corner of the plate on the window, points.
@@ -384,6 +399,7 @@ impl Sample {
         Order {
             palette: self.palette,
             choice,
+            tile: self.sound.is_some(),
             series: self.series,
             clip: self.clip,
             from,
@@ -633,7 +649,12 @@ fn paint(order: Order) -> Picture {
         [fill, ink::fit(voice, &[fill], ink::TEXT_MIN)]
     });
     brush.fill(WELL, screen_radius(), well.workspace);
-    brush.fill(TILE, Radius::Control.live(), tile);
+    if order.tile {
+        brush.fill(TILE, Radius::Control.live(), tile);
+    } else {
+        brush.fill(STRIP, 0.0, tile);
+        brush.fill(VOLUME, VOLUME.height / 2.0, tile);
+    }
     brush.fill(CLIP, Radius::Mark.live(), clip);
     for note in NOTES {
         brush.fill(note, 0.75, notes);
@@ -785,14 +806,11 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Face {
         // Over the picture: within one layer a renderer draws shapes first.
         renderer.with_layer(seen, |renderer| {
             let mut frame = Frame::new(renderer, SIZE);
-            let side = crate::standard::scale::SPACE_4;
-            let place = middle(crate::standard::snap_rect(TILE), side);
-            icon::draw(
-                &mut frame,
-                self.sample.sound,
-                place,
-                motion::fade(picture.ink, out),
-            );
+            if let Some(icon) = self.sample.sound {
+                let side = crate::standard::scale::SPACE_4;
+                let place = middle(crate::standard::snap_rect(TILE), side);
+                icon::draw(&mut frame, icon, place, motion::fade(picture.ink, out));
+            }
             if let Some(over) = picture.order.scene.and_then(|scene| scene.over) {
                 over(&mut frame, out);
             }

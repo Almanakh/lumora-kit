@@ -90,6 +90,7 @@ pub struct Head<'a, M> {
     name: Option<Cow<'a, str>>,
     after: Option<Cow<'a, str>>,
     open: bool,
+    lead: f32,
     status: Option<Status>,
     on_press: Option<M>,
 }
@@ -102,21 +103,27 @@ pub fn head<'a, M>(words: impl Into<Cow<'a, str>>, open: bool) -> Head<'a, M> {
         name: None,
         after: None,
         open,
+        lead: LIST_ROW.live().pad_left,
         status: None,
         on_press: None,
     }
 }
 
 /// From the edge of a head to its arrow: the drawing of the arrow, smaller than its cell, stands on
-/// the line of the words of a row.
-fn head_edge() -> f32 {
-    LIST_ROW.live().pad_left - (chevron::CELL - chevron::BOX) / 2.0
+/// the line of the words of a row whose left field is `lead`.
+fn head_edge(lead: f32) -> f32 {
+    lead - (chevron::CELL - chevron::BOX) / 2.0
 }
 
 /// The room for the words of a head `width` wide: a list that shortens a name itself (in its middle,
 /// by the parts of a path) fits it to this.
 pub fn head_room(width: f32) -> f32 {
-    width - head_edge() - chevron::CELL - scale::SPACE_1 - LIST_ROW.live().pad_right
+    head_room_with(width, LIST_ROW.live().pad_left)
+}
+
+/// [`head_room`] of a head with the left field `lead` ([`Head::lead`]).
+pub fn head_room_with(width: f32, lead: f32) -> f32 {
+    width - head_edge(lead) - chevron::CELL - scale::SPACE_1 - LIST_ROW.live().pad_right
 }
 
 impl<'a, M> Head<'a, M> {
@@ -129,6 +136,13 @@ impl<'a, M> Head<'a, M> {
     /// Words after the name that tell this group from another of the same name: where it lies.
     pub fn after(mut self, after: impl Into<Cow<'a, str>>) -> Self {
         self.after = Some(after.into());
+        self
+    }
+
+    /// The left field of the head, as wide as the one of a list row by default. A list whose rows start
+    /// nearer to their edge gives its own, and the arrows stand in line with its rows.
+    pub fn lead(mut self, lead: f32) -> Self {
+        self.lead = lead;
         self
     }
 
@@ -167,7 +181,7 @@ impl<'a, M: Clone + 'a> From<Head<'a, M>> for Element<'a, M> {
         let row = super::list_row::row_of(line)
             .measure(LIST_ROW)
             .padding(iced::Padding {
-                left: head_edge(),
+                left: head_edge(part.lead),
                 right: LIST_ROW.live().pad_right,
                 ..iced::Padding::ZERO
             })

@@ -18,7 +18,7 @@ use crate::theme;
 pub const HEIGHT: f32 = crate::standard::ROW_LIST;
 
 /// Inset of the words from the edges of the strip, logical pixels.
-const SIDE: f32 = 12.0;
+pub const SIDE: f32 = 12.0;
 
 /// The status bar: a rule on top (the theme's own, [`frame_line`], otherwise a plain border) and the strip.
 pub fn bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
@@ -64,14 +64,13 @@ pub fn fit_end(words: &str, room: f32) -> String {
     )
 }
 
-/// A status message across the full width, centred; one that does not fit ends with "…".
+/// A status message in the middle of its room, across and down; one that does not fit ends with "…".
 pub fn said_fit<'a, M: 'a>(words: String) -> Element<'a, M> {
     iced::widget::responsive(move |size| {
         container(crate::light::world::low_last(said(fit_end(
             &words, size.width,
         ))))
-        .width(Length::Fill)
-        .center_x(Length::Fill)
+        .center(Length::Fill)
         .into()
     })
     .into()
@@ -100,8 +99,7 @@ pub fn said_tailed<'a, M: 'a>(head: String, tail: String) -> Element<'a, M> {
             said(cut).into()
         };
         container(crate::light::world::low_last(line))
-            .width(Length::Fill)
-            .center_x(Length::Fill)
+            .center(Length::Fill)
             .into()
     })
     .into()

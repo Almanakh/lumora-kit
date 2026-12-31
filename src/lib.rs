@@ -20,17 +20,21 @@
 #![warn(missing_docs)]
 
 pub mod autoscroll;
+pub mod blend;
 pub mod body;
 pub mod canvas;
 pub mod cast;
 pub mod chosen;
 pub mod click;
+pub mod date;
 mod edge;
+pub mod filter;
 pub mod finish;
 pub mod focus;
 mod follow;
 pub mod fonts;
 pub mod form;
+pub mod gradient;
 pub mod hand;
 pub mod icon;
 #[cfg(feature = "inspect")]
@@ -38,6 +42,7 @@ pub mod inspect;
 // The ink of a place: the ink function and the look table; the inventory and the contrast
 // table are for tests.
 pub mod ink;
+pub mod keyframes;
 pub mod keys;
 pub mod layer;
 pub mod lazy_list;
@@ -45,12 +50,15 @@ pub mod light;
 pub mod material;
 pub mod meaning;
 pub mod measure;
+#[cfg(test)]
+mod measured;
 pub mod motion;
 pub mod oklch;
 mod outset;
 pub mod parts;
 mod pointer;
 pub mod query;
+pub mod reach;
 mod recede;
 pub mod reorder;
 pub mod reveal;
@@ -60,15 +68,17 @@ pub mod slide;
 mod snapped;
 pub mod standard;
 pub mod state;
+mod stateful;
 pub mod style;
 // Tests of an application: a window without a window, a choice of look, frozen clocks, a mouse.
-// Stable inside 0.1.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
+// Stable inside 0.2.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;
 pub mod theme;
 pub mod tip;
 pub mod transition;
+mod typed;
 pub mod unfold;
 pub mod value;
 pub mod value_keys;

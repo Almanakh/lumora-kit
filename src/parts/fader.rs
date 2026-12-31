@@ -57,8 +57,14 @@ impl<'a, M> Fader<'a, M> {
         Self(self.0.stepped(stepped))
     }
 
-    /// The hand moved it: the new value, 0–1. Without this it only shows; so does one whose value
-    /// is not known yet.
+    /// The value has positions, `steps` gaps between them; 0 for a smooth one: see [`Knob::steps`].
+    #[must_use]
+    pub fn steps(self, steps: u32) -> Self {
+        Self(self.0.steps(steps))
+    }
+
+    /// The hand moved it: the new value, 0–1. Without this it is switched off, and only shows; so
+    /// is one whose value is not known yet.
     #[must_use]
     pub fn on_change(self, change: impl Fn(f32) -> M + 'a) -> Self {
         Self(self.0.on_change(change))
@@ -186,6 +192,12 @@ pub(super) fn paint(
             look.choice.glow,
         )
     });
+    // Switched off the value and its bar are half of themselves, with no light; the empty track stays.
+    let (bar, fill, lit) = (
+        status.dim(bar),
+        status.dim(fill),
+        lit && status.is_enabled(),
+    );
     let mut quad = |bounds: Rectangle, colour: Color, shadow: Shadow| {
         renderer.fill_quad(
             Quad {
@@ -289,6 +301,22 @@ mod tests {
         assert_eq!(got, [Msg::Set(0.25), Msg::Done]);
     }
 
+    /// With positions a notch goes to the next one.
+    #[test]
+    fn the_wheel_goes_by_one_position() {
+        let one = |value: f32| {
+            placed(
+                fader(value, Color::WHITE)
+                    .steps(4)
+                    .on_change(Msg::Set)
+                    .on_release(Msg::Done),
+            )
+        };
+        let got = run(one(0.5), ROOM, &[wheel(MIDDLE, 1.0)]);
+        assert_eq!(got, [Msg::Set(0.75), Msg::Done]);
+        assert_eq!(run(one(1.0), ROOM, &[wheel(MIDDLE, 1.0)]), []);
+    }
+
     /// A value that is not known yet is not moved from a guess.
     #[test]
     fn an_unknown_value_takes_no_hand() {
@@ -320,7 +348,8 @@ mod tests {
     fn it_shows_its_value_and_the_lack_of_one() {
         let drawn = |value: Option<f32>, glow: u16, lit: bool| {
             look::update(|choice| choice.glow = glow);
-            look::pixels(placed(fader(value, look::demo(1)).lit(lit)), ROOM, 1.0)
+            let one = fader(value, look::demo(1)).lit(lit).on_change(Msg::Set);
+            look::pixels(placed(one), ROOM, 1.0)
         };
         let shot = |value: Option<f32>, glow: u16| drawn(value, glow, true);
         let seen = |pixels: &[u8], x: usize, y: usize| {

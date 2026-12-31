@@ -3,15 +3,19 @@
 //! A 46 x 46 circle (34 x 34 in a dense row): the track is a grey arc of 270°
 //! (from −135° to +135° off the top), over it an arc in the role colour from the
 //! start of the track to the value (a knob whose zero is elsewhere, such as pan,
-//! draws it from there, and a notch marks the place), the arc's light under it, in the
+//! draws it from there, and a notch marks the place; [`Knob::notch`] marks a place without
+//! moving the start of the arc), the arc's light under it, in the
 //! middle a body with a gradient and a white pointer. Drag up and down (150 px for the full range,
-//! Shift is ten times finer), the wheel steps by 2 %, a double click or Alt +
+//! Shift is ten times finer), the wheel steps by 2 %, by one position of a knob
+//! that has them ([`Knob::steps`]) or by the application's own step ([`Knob::step_by`]),
+//! a double click or Alt +
 //! click returns the default value. All of that is sent as messages: the window
 //! keeps the value and the knob only shows it.
 //!
 //! Looks: rest; hover, with a lighter body and a thin rim; drag, the same with a
-//! rim in the role colour and a stronger arc light (`status` shows the same states
-//! without a mouse, for catalogues and still frames). Colours and Glow come only
+//! rim in the role colour and a stronger arc light; switched off, half of itself and
+//! with no light (`status` shows the same states without a mouse, for catalogues and
+//! still frames). Colours and Glow come only
 //! from `Look`; the light strength is `kit::light::strength`, so Glow 0 removes
 //! the light, and Reduce motion changes nothing (the knob has no animation of
 //! its own: it follows the hand).
@@ -36,7 +40,7 @@ use crate::ink::{GRAPHIC_MIN, TEXT_MIN};
 use crate::light::strength;
 use crate::scheme as look;
 use crate::state::{self, Shows, Spot, Status};
-use crate::value_keys::{Act, Keys};
+use crate::value_keys::{Act, FINE, Keys};
 
 /// Diameter of the inspector knob.
 pub const SIZE: f32 = 46.0;
@@ -59,13 +63,16 @@ const NOTCH_W: f32 = 2.0;
 const ARC_START: f32 = 2.5;
 /// How many pixels of hand movement cover the knob's full range.
 const DRAG_PX: f32 = 150.0;
-/// Wheel step per notch.
-const WHEEL: f32 = 0.02;
+/// Wheel step per notch of a smooth knob: the step of a key.
+const WHEEL: f32 = crate::value_keys::STEP;
 /// Spare canvas around the knob for the arc light, which spills past its circle (up to 2.4 σ, σ = 4 px at Glow 200 %).
 const BLEED: f32 = 14.0;
 
 /// What the knob does in the window.
 type Change<'a, M> = Box<dyn Fn(f32) -> M + 'a>;
+
+/// Where so many steps lead from a value.
+type Step<'a> = Box<dyn Fn(f32, f32) -> f32 + 'a>;
 
 /// What the knob is drawn as; the hand moves both the same way.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +89,10 @@ pub struct Knob<'a, M> {
     default: f32,
     /// Where the arc starts, a share of the range; `None` — at the start of the track, no notch.
     origin: Option<f32>,
+    /// A place marked on the track; the arc still goes from its start.
+    notch: Option<f32>,
+    /// How near to the notch a drag stands on it, a share of the range.
+    catch: f32,
     colour: Color,
     size: f32,
     on_change: Option<Change<'a, M>>,
@@ -92,12 +103,18 @@ pub struct Knob<'a, M> {
     id: Option<&'static str>,
     /// Number above the knob while it is being turned.
     readout: Option<String>,
+    /// The value as words, with no number above the knob.
+    value_text: Option<String>,
     /// Focused from the first frame, for showing the focused look.
     focused: bool,
     /// Its name for tests and MCP: what the value is («Volume», «Cutoff»).
     name: Option<&'a str>,
     /// There is nothing between two of its values.
     stepped: bool,
+    /// How many gaps there are between its positions; 0 — it is smooth.
+    steps: u32,
+    /// The application's own step.
+    step_by: Option<Step<'a>>,
     /// Its value has light.
     lit: bool,
     /// Another hand moves its value now: it looks as if it were in this one.
@@ -112,6 +129,8 @@ pub fn knob<'a, M>(value: f32, colour: Color) -> Knob<'a, M> {
         value: value.clamp(0.0, 1.0),
         default: 0.0,
         origin: None,
+        notch: None,
+        catch: 0.0,
         colour,
         size: SIZE,
         on_change: None,
@@ -120,9 +139,12 @@ pub fn knob<'a, M>(value: f32, colour: Color) -> Knob<'a, M> {
         status: None,
         id: None,
         readout: None,
+        value_text: None,
         focused: false,
         name: None,
         stepped: false,
+        steps: 0,
+        step_by: None,
         lit: true,
         held: false,
         face: Face::Arc,
@@ -180,6 +202,29 @@ impl<'a, M> Knob<'a, M> {
         }
     }
 
+    /// A place worth finding on a plain knob, a share of the range (0 dB of a loudness, with silence at
+    /// the start): a notch on the track marks it, and the arc still goes from the start of the track, so a
+    /// longer arc is more. The arc passes under the notch.
+    /// Where the value does nothing and goes both ways from there is [`origin`](Self::origin).
+    #[must_use]
+    pub fn notch(self, share: f32) -> Self {
+        Self {
+            notch: Some(share.clamp(0.0, 1.0)),
+            ..self
+        }
+    }
+
+    /// A drag that comes within `reach` of the [`notch`](Self::notch), a share of the range, stands on it:
+    /// the hand finds the place without aiming. Alt lets it by. Nothing without a notch; the wheel and the
+    /// keys go their own steps.
+    #[must_use]
+    pub fn catch(self, reach: f32) -> Self {
+        Self {
+            catch: reach.max(0.0),
+            ..self
+        }
+    }
+
     /// Small, 34 px: for a dense row.
     #[must_use]
     pub fn small(self) -> Self {
@@ -202,13 +247,38 @@ impl<'a, M> Knob<'a, M> {
     }
 
     /// The value goes by steps with nothing between them (a wave form, a mode): a new one from
-    /// elsewhere is shown at once, and not gone to.
+    /// elsewhere is shown at once, and not gone to. The wheel still steps by 2 %: tell the number of
+    /// the positions with [`Knob::steps`].
     #[must_use]
     pub fn stepped(self, stepped: bool) -> Self {
         Self { stepped, ..self }
     }
 
-    /// The hand moved the knob: the new value, 0–1. Without this the knob only shows.
+    /// The value has positions, `steps` gaps between them: 16 for 17 positions, 1 for an off and an on,
+    /// 0 for a smooth value. A notch of the wheel goes to the next position, with Alt too, and the value
+    /// is [`stepped`](Knob::stepped). A drag stays smooth: the application rounds what it is told.
+    #[must_use]
+    pub fn steps(self, steps: u32) -> Self {
+        Self {
+            steps,
+            stepped: steps > 0,
+            ..self
+        }
+    }
+
+    /// The wheel and the keys go by a step of the application instead of 2 % of the range, for a value
+    /// whose steps are not even along the track (1 dB of a loudness): `step(value, steps)` is where `steps`
+    /// lead from `value`, 1 for a notch or an arrow up, 0.1 for a fine one, negative downward. A knob with
+    /// positions keeps them for the wheel ([`Knob::steps`]).
+    #[must_use]
+    pub fn step_by(self, step: impl Fn(f32, f32) -> f32 + 'a) -> Self {
+        Self {
+            step_by: Some(Box::new(step)),
+            ..self
+        }
+    }
+
+    /// The hand moved the knob: the new value, 0–1. Without this it is switched off, and only shows.
     #[must_use]
     pub fn on_change(self, change: impl Fn(f32) -> M + 'a) -> Self {
         Self {
@@ -301,6 +371,17 @@ impl<'a, M> Knob<'a, M> {
         }
     }
 
+    /// The value as words for who asks what the part says (`aria-valuetext`), with no number above the
+    /// knob: for a place where the number stands beside it already, and one more would only cover what is
+    /// above. With a [`readout`](Self::readout) its words are said.
+    #[must_use]
+    pub fn value_text(self, words: impl Into<String>) -> Self {
+        Self {
+            value_text: Some(words.into()),
+            ..self
+        }
+    }
+
     /// Show with keyboard focus without Tab (catalogues, reference frames): a knob with an
     /// action starts focused, the ring visible; one without an action has no focus.
     #[must_use]
@@ -322,7 +403,8 @@ impl<'a, M: Clone + 'a> From<Knob<'a, M>> for Element<'a, M> {
         }
         let id = knob.id;
         // The value as the part writes it while it moves, or its share of the range.
-        let value = knob.readout.clone().unwrap_or_else(|| {
+        let words = knob.readout.clone().or(knob.value_text.take());
+        let value = words.unwrap_or_else(|| {
             if known {
                 format!("{:.0} %", knob.value * 100.0)
             } else {
@@ -373,6 +455,40 @@ impl<M: Clone> Raw<'_, M> {
     fn publish(&self, shell: &mut Shell<'_, M>, value: f32) {
         if let Some(change) = &self.knob.on_change {
             shell.publish(change(value.clamp(0.0, 1.0)));
+        }
+    }
+
+    /// Where `notches` of the wheel take the value; `None` at the edge: nothing changes there, so
+    /// nothing goes to the undo history.
+    fn wheeled(&self, notches: i32, fine: bool) -> Option<f32> {
+        let value = self.knob.value;
+        if self.knob.steps > 0 {
+            // By positions, not by a share: a share under half a step would be rounded back each time.
+            let last = self.knob.steps as f32;
+            let at = (value * last).round();
+            let next = (at + notches as f32).clamp(0.0, last);
+            return (next != at).then_some(next / last);
+        }
+        let size = if fine { FINE } else { 1.0 };
+        let next = self.after(size * notches as f32);
+        ((next - value).abs() > f32::EPSILON).then_some(next)
+    }
+
+    /// Where `steps` of the wheel or of a key lead from the value.
+    fn after(&self, steps: f32) -> f32 {
+        let value = self.knob.value;
+        let next = match &self.knob.step_by {
+            Some(step) => step(value, steps),
+            None => value + WHEEL * steps,
+        };
+        next.clamp(0.0, 1.0)
+    }
+
+    /// Where a drag to `value` stands: on the notch near it, unless `free`.
+    fn caught(&self, value: f32, free: bool) -> f32 {
+        match self.knob.notch {
+            Some(notch) if !free && (value - notch).abs() <= self.knob.catch => notch,
+            _ => value,
         }
     }
 
@@ -472,7 +588,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
         // Keyboard: arrows step, Shift makes the step fine, Home restores the default; the action ends
         // when the key is released. While dragging, keys are not the knob's.
         if live && !state.hand.holds() {
-            match state.keys.key(event, self.knob.value, self.knob.default) {
+            let (value, default) = (self.knob.value, self.knob.default);
+            match (state.keys).key_by(event, value, default, |steps| self.after(steps)) {
                 Act::Set(value) => {
                     if (value - self.knob.value).abs() > f32::EPSILON {
                         self.publish(shell, value);
@@ -533,6 +650,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
             | Event::Touch(touch::Event::FingerMoved { position, .. }) => {
                 let y = crate::pointer::here(cursor, *position).y;
                 if let Some(value) = state.hand.to(-y, DRAG_PX, state.modifiers) {
+                    let value = self.caught(value, state.modifiers.alt());
                     if (value - self.knob.value).abs() > f32::EPSILON {
                         state.hand.changed();
                         state.follow.said();
@@ -544,8 +662,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                     shell.request_redraw();
                 }
             }
-            // The wheel steps, Alt steps finely (1/10); Shift and Ctrl go up to the parent; the knob does not
-            // take a wheel that was just scrolling the view; touchpad fractions add up; a step is one undo step.
+            // The wheel steps, Alt steps finely (1/10, or one position where there are any); Shift and Ctrl go up
+            // to the parent; the knob does not take a wheel that was just scrolling the view; touchpad fractions
+            // add up; a step is one undo step.
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if live && over => {
                 let Some(fine) = crate::wheel::value_step(state.modifiers) else {
                     return;
@@ -555,10 +674,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                 }
                 let steps = state.wheel.take(crate::wheel::lines(*delta));
                 if steps != 0 {
-                    let step = if fine { WHEEL / 10.0 } else { WHEEL };
-                    let value = (self.knob.value + step * steps as f32).clamp(0.0, 1.0);
-                    // At the edge nothing changes, so nothing goes to the undo history.
-                    if (value - self.knob.value).abs() > f32::EPSILON {
+                    if let Some(value) = self.wheeled(steps, fine) {
                         self.publish(shell, value);
                         self.release(shell);
                     }
@@ -759,11 +875,18 @@ fn paint(frame: &mut Frame, knob: &Knob<'_, impl Sized>, value: f32, status: Sta
             [lifted.as_slice()[0], lifted.as_slice()[1]],
         )
     });
+    // Switched off all that is on the empty track is half of itself, and there is no light. The track
+    // stays: it is as quiet as it may be and still be seen.
+    let (colour, pointer, notch) = (status.dim(colour), status.dim(pointer), status.dim(notch));
     let gk = strength(1.0, 1.0, glow_level) * if status == Status::Pressed { 1.5 } else { 1.0 };
     // In a body that opens the arc is drawn from its zero toward the value and then lights up; the
     // pointer shows the value from the first frame.
     let coming = crate::unfold::item();
-    let gk = if knob.lit { gk } else { 0.0 };
+    let gk = if knob.lit && status.is_enabled() {
+        gk
+    } else {
+        0.0
+    };
     let gk = coming.map_or(gk, |item| gk * item.light.max(0.0));
     let colour = coming.map_or(colour, |item| item.lit(colour));
     let angle_of = |share: f32| -SWEEP + 2.0 * SWEEP * share;
@@ -801,19 +924,18 @@ fn paint(frame: &mut Frame, knob: &Knob<'_, impl Sized>, value: f32, status: Sta
             frame.stroke(&arc_path(c, r, from, to), line);
         }
     }
-    // The notch of the zero, across the track: the line of the pointer turned to it.
-    if knob.origin.is_some() {
+    // The notch across the track, of the zero or of a place to find: the line of the pointer turned to it.
+    if let Some(at) = knob.notch.or(knob.origin) {
+        let at = angle_of(at);
         let (near, far) = (ARC_R - ARC_W / 2.0, ARC_R + ARC_W / 2.0);
         frame.stroke(
-            &Path::line(
-                on_circle(c, c, near * k, origin),
-                on_circle(c, c, far * k, origin),
-            ),
+            &Path::line(on_circle(c, c, near * k, at), on_circle(c, c, far * k, at)),
             Stroke::default().with_color(notch).with_width(NOTCH_W * k),
         );
     }
     // Body: top to bottom gradient; under the cursor, a "quiet" step toward the text colour (`kit::state`).
-    let [top, bottom] = if status.is_hovered() { lifted } else { m.knob };
+    let tones = if status.is_hovered() { lifted } else { m.knob };
+    let [top, bottom] = tones.map(|tone| status.dim(tone));
     let body = Path::circle(Point::new(c, c), BODY_R * k);
     frame.fill(
         &body,
@@ -1063,6 +1185,88 @@ mod tests {
         assert!((values(&down)[0] - 0.46).abs() < 1e-5, "{down:?}");
     }
 
+    /// Alt makes the step of a smooth knob ten times finer.
+    #[test]
+    fn alt_makes_the_step_of_a_smooth_knob_fine() {
+        let got = run(view(0.5, true), ROOM, &[alt(), wheel(MIDDLE, 1.0)]);
+        assert!((values(&got)[0] - 0.502).abs() < 1e-5, "{got:?}");
+    }
+
+    fn alt() -> (iced::Event, Point) {
+        let held = keyboard::Modifiers::ALT;
+        let event = iced::Event::Keyboard(keyboard::Event::ModifiersChanged(held));
+        (event, MIDDLE)
+    }
+
+    /// A knob of `steps` gaps after `events`.
+    fn positions(value: f32, steps: u32, events: &[(iced::Event, Point)]) -> Vec<Msg> {
+        let one = knob(value, Color::WHITE)
+            .steps(steps)
+            .on_change(Msg::Set)
+            .on_release(Msg::Done);
+        let view: Element<'static, Msg> = container(Element::from(one))
+            .center(Length::Fill)
+            .align_y(Alignment::Center)
+            .into();
+        run(view, ROOM, events)
+    }
+
+    /// 17 positions: a notch is one of them, up and down, from the nearest one to the value; Alt has
+    /// nothing finer to go by. Each is one undo step.
+    #[test]
+    fn the_wheel_goes_by_one_position() {
+        let at = |position: f32| position / 16.0;
+        let to = |position: f32| [Msg::Set(at(position)), Msg::Done];
+        let (up, down) = (wheel(MIDDLE, 1.0), wheel(MIDDLE, -1.0));
+        assert_eq!(positions(at(5.0), 16, std::slice::from_ref(&up)), to(6.0));
+        assert_eq!(positions(at(5.0), 16, std::slice::from_ref(&down)), to(4.0));
+        assert_eq!(positions(at(5.0), 16, &[wheel(MIDDLE, 3.0)]), to(8.0));
+        assert_eq!(positions(at(5.0), 16, &[alt(), up.clone()]), to(6.0));
+        assert_eq!(positions(at(5.0), 16, &[alt(), down.clone()]), to(4.0));
+        // Between two positions: 5.3 is the fifth, 5.7 the sixth.
+        assert_eq!(positions(at(5.3), 16, std::slice::from_ref(&up)), to(6.0));
+        assert_eq!(positions(at(5.7), 16, &[down]), to(5.0));
+        // The fractions of a touchpad add up to a position.
+        let half = wheel(MIDDLE, 0.5);
+        assert_eq!(positions(at(5.0), 16, std::slice::from_ref(&half)), []);
+        assert_eq!(positions(at(5.0), 16, &[half.clone(), half]), to(6.0));
+        // An off and an on.
+        assert_eq!(positions(0.0, 1, &[up]), [Msg::Set(1.0), Msg::Done]);
+    }
+
+    /// Sixteen notches go from one edge to the other, whatever the application keeps of the value; one
+    /// more says nothing.
+    #[test]
+    fn notches_go_all_the_way_and_the_edge_is_silent() {
+        for (from, to, notch) in [(0.0, 1.0, 1.0), (1.0, 0.0, -1.0)] {
+            let mut value = from;
+            for n in 0..16 {
+                let got = positions(value, 16, &[wheel(MIDDLE, notch)]);
+                let [Msg::Set(next), Msg::Done] = got[..] else {
+                    panic!("notch {n} from {from}: {got:?}");
+                };
+                // As the application rounds it.
+                value = (next * 16.0).round() / 16.0;
+            }
+            assert_eq!(value, to);
+            assert_eq!(positions(to, 16, &[wheel(MIDDLE, notch)]), []);
+            // The nearest position is the edge already.
+            let near = (to - notch * 0.01).clamp(0.0, 1.0);
+            assert_eq!(positions(near, 16, &[wheel(MIDDLE, notch)]), []);
+        }
+    }
+
+    /// Positions change nothing for a drag, and no positions is a smooth knob.
+    #[test]
+    fn a_drag_of_a_knob_with_positions_is_smooth() {
+        let up = Point::new(MIDDLE.x, MIDDLE.y - 15.0);
+        let drag = [press(MIDDLE), moved(up), release(up)];
+        let got = positions(0.5, 16, &drag);
+        assert!((values(&got)[0] - 0.6).abs() < 1e-4, "{got:?}");
+        let got = positions(0.5, 0, &[wheel(MIDDLE, 1.0)]);
+        assert!((values(&got)[0] - 0.52).abs() < 1e-5, "{got:?}");
+    }
+
     /// A press beside the knob does nothing; a knob without an action only shows.
     #[test]
     fn a_press_outside_or_without_a_handler_says_nothing() {
@@ -1088,6 +1292,11 @@ mod tests {
         if let Some(origin) = origin {
             one = one.origin(origin);
         }
+        seen_at(one, degrees)
+    }
+
+    /// The colour at `degrees` from the top on the circle of the arc of `one`.
+    fn seen_at(one: Knob<'static, Msg>, degrees: f32) -> [u8; 3] {
         let view: Element<'static, Msg> = container(Element::from(one))
             .center(Length::Fixed(80.0))
             .into();
@@ -1140,6 +1349,134 @@ mod tests {
         look::update(|choice| *choice = Choice::default());
     }
 
+    /// A plain knob with a notch: the arc goes from the start of the track whatever the notch is, and the
+    /// notch is seen on the bare track and over the arc.
+    #[test]
+    fn a_notch_marks_a_place_and_leaves_the_arc_at_its_start() {
+        use crate::testing::{self as look, Choice};
+        look::update(|choice| choice.glow = 0);
+        let track = on_the_track(0.0, None, 60.0);
+        let arc = on_the_track(1.0, None, 60.0);
+        let notched = |value: f32, degrees: f32| {
+            seen_at(
+                knob::<Msg>(value, crate::testing::demo(1)).notch(0.8),
+                degrees,
+            )
+        };
+        for (value, low, high) in [(0.6, arc, track), (0.9, arc, arc)] {
+            assert_eq!(notched(value, -60.0), low, "value {value}");
+            assert_eq!(notched(value, 60.0), high, "value {value}");
+            let notch = notched(value, 81.0);
+            assert!(notch != track && notch != arc, "at {value}: {notch:?}");
+        }
+        look::update(|choice| *choice = Choice::default());
+    }
+
+    /// The application's own step: the wheel asks for a whole one a notch and a tenth with Alt, an arrow
+    /// for one and a tenth with Shift; an edge that gives the same value sends nothing.
+    #[test]
+    fn a_step_of_the_application_leads_the_wheel_and_the_keys() {
+        // A step doubles the value: nothing the knob would do by itself.
+        let doubled = |value: f32, steps: f32| value * 2.0_f32.powf(steps);
+        let view = |value: f32| -> Element<'static, Msg> {
+            let one = knob(value, Color::WHITE)
+                .step_by(doubled)
+                .focused()
+                .on_change(Msg::Set)
+                .on_release(Msg::Done);
+            container(Element::from(one))
+                .center(Length::Fill)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let set = |events: &[(Event, Point)]| values(&run(view(0.2), ROOM, events));
+        let near = |got: Vec<f32>, want: f32| {
+            assert!(
+                got.len() == 1 && (got[0] - want).abs() < 1e-5,
+                "{got:?}, {want}"
+            );
+        };
+        near(set(&[wheel(MIDDLE, 1.0)]), 0.4);
+        near(set(&[wheel(MIDDLE, -1.0)]), 0.1);
+        near(set(&[wheel(MIDDLE, 4.0)]), 1.0);
+        near(set(&[alt(), wheel(MIDDLE, 1.0)]), doubled(0.2, 0.1));
+        let up = |modifiers| {
+            (
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    modified_key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    physical_key: keyboard::key::Physical::Code(keyboard::key::Code::ArrowUp),
+                    location: keyboard::Location::Standard,
+                    modifiers,
+                    text: None,
+                    repeat: false,
+                }),
+                MIDDLE,
+            )
+        };
+        near(set(&[up(keyboard::Modifiers::empty())]), 0.4);
+        near(set(&[up(keyboard::Modifiers::SHIFT)]), doubled(0.2, 0.1));
+        let got = run(view(1.0), ROOM, &[wheel(MIDDLE, 1.0)]);
+        assert_eq!(got, [], "at the top edge");
+    }
+
+    /// Both say the value to a reader of the window; only `readout` puts a number above the knob.
+    #[test]
+    fn the_value_as_text_has_no_number_above_the_knob() {
+        use crate::testing::{parts, pixels};
+        let room = Size::new(120.0, 120.0);
+        let view = |one: Knob<'static, Msg>| -> Element<'static, Msg> {
+            let one = one
+                .name("Level")
+                .on_change(Msg::Set)
+                .status(Status::Pressed);
+            container(Element::from(one)).center(Length::Fill).into()
+        };
+        let one = || knob::<Msg>(0.5, Color::WHITE);
+        let picture = |one| pixels(view(one), room, 1.0);
+        let bare = picture(one());
+        assert!(picture(one().value_text("-6.0 dB")) == bare);
+        assert!(picture(one().readout("-6.0 dB")) != bare);
+        for one in [one().value_text("-6.0 dB"), one().readout("-6.0 dB")] {
+            let found = parts(view(one), room);
+            assert!(
+                found
+                    .iter()
+                    .any(|part| part.meaning.value.as_deref() == Some("-6.0 dB")),
+                "{found:?}"
+            );
+        }
+    }
+
+    /// A drag that comes near the notch stands on it, and goes on from there as if it had not; Alt lets
+    /// it by.
+    #[test]
+    fn a_drag_stands_on_the_notch_near_it() {
+        let view = || -> Element<'static, Msg> {
+            let one = knob(0.5, Color::WHITE)
+                .notch(0.6)
+                .catch(0.02)
+                .on_change(Msg::Set);
+            container(Element::from(one))
+                .center(Length::Fill)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let up = |by: f32| moved(Point::new(TALL.x, TALL.y - by * DRAG_PX));
+        let room = Size::new(80.0, 200.0);
+        let near = |got: &[Msg], want: &[f32]| {
+            let got = values(got);
+            assert!(
+                got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4),
+                "{got:?}, {want:?}"
+            );
+        };
+        let got = run(view(), room, &[press(TALL), up(0.05), up(0.09), up(0.15)]);
+        near(&got, &[0.55, 0.6, 0.65]);
+        let free = run(view(), room, &[press(TALL), alt(), up(0.09)]);
+        near(&free, &[0.59]);
+    }
+
     #[test]
     fn the_pointer_sweeps_270_degrees() {
         // Pointer angle: −135° bottom left, +135° bottom right, 0° at the top.
@@ -1155,7 +1492,7 @@ mod tests {
     #[test]
     fn glow_zero_takes_the_light_off_the_arc() {
         use crate::testing::{self as look, Choice};
-        let around = |glow: u16, lit: bool| {
+        let around = |glow: u16, lit: bool, off: bool| {
             look::update(|choice| {
                 *choice = Choice {
                     glow,
@@ -1166,7 +1503,9 @@ mod tests {
                 // In the hand the light is the strongest.
                 knob::<Msg>(0.62, crate::testing::demo(1))
                     .held(true)
-                    .lit(lit),
+                    .lit(lit)
+                    .on_change(Msg::Set)
+                    .disabled(off),
             ))
             .center(Length::Fixed(80.0))
             .height(80.0)
@@ -1176,10 +1515,11 @@ mod tests {
             let at = ((40 * 80 + (40 - 23)) * 4) as usize;
             pixels[at..at + 3].to_vec()
         };
-        let (off, on) = (around(0, true), around(200, true));
-        let unlit = around(200, false);
+        let (dark, on) = (around(0, true, false), around(200, true, false));
+        let (unlit, off) = (around(200, false, false), around(200, true, true));
         look::update(|choice| *choice = Choice::default());
-        assert_ne!(off, on, "at Glow 200 there is light next to the arc");
-        assert_eq!(off, unlit, "what is not lit has no light at any Glow");
+        assert_ne!(dark, on, "at Glow 200 there is light next to the arc");
+        assert_eq!(dark, unlit, "what is not lit has no light at any Glow");
+        assert_eq!(dark, off, "nor has what is switched off");
     }
 }

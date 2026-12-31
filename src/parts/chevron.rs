@@ -21,8 +21,8 @@ use crate::icon::{self as icons, Icon};
 pub const BOX: f32 = 12.0;
 /// Arrow cell, px: the drawing is centred; nesting shifts by the same amount.
 pub const CELL: f32 = 16.0;
-/// Line width before it is rounded to whole pixels of the screen: two at 100, 125 and 150 %.
-pub(crate) const STROKE: f32 = 1.5;
+/// Line width before it is rounded to whole pixels of the screen: the line of every icon.
+pub(crate) const STROKE: f32 = crate::icon::LINE;
 
 /// Where the arrow points: "closed" and "next" point right, "open" and dropdowns down,
 /// "back" left, "collapse upward" up.
@@ -173,14 +173,14 @@ pub fn disclosure<'a, M: Clone + 'a>(
     ]
     .spacing(crate::standard::scale::SPACE_1)
     .align_y(iced::Alignment::Center);
-    iced::widget::button(face)
+    let button = iced::widget::button(face)
         .padding(0)
         .style(|theme, status| {
             use crate::parts::link::{link, settled};
             link(theme, settled(status, true))
         })
-        .on_press(on_press)
-        .into()
+        .on_press(on_press.clone());
+    crate::parts::link::ringed(button, Some(on_press))
 }
 
 /// The arrow `way` on someone else's canvas, centred at `center`: the same drawing as [`chevron`]
@@ -219,7 +219,9 @@ pub(crate) fn tall(renderer: &mut iced::Renderer, center: Point, bend: f32, colo
             path.line_to(at(x, 0.0));
             path.line_to(at(-x, y));
         });
-        frame.stroke(&line, icons::line_stroke(color, STROKE));
+        let scale = crate::standard::scale();
+        let width = icons::full_line(icons::line_of(STROKE * scale)) / scale;
+        frame.stroke(&line, icons::line_stroke(color, width));
         renderer.draw_geometry(frame.into_geometry());
     });
 }
@@ -259,7 +261,7 @@ mod tests {
     }
 
     /// Turning keeps the drawing: each direction is "right" turned around the cell centre by a
-    /// quarter turn (clockwise: down, left, up); the 3 × 6 drawing fits the 12 box, a 90° angle.
+    /// quarter turn (clockwise: down, left, up); the 3.5 × 7 drawing fits the 12 box, a 90° angle.
     #[test]
     fn chevrons_are_one_drawing_turned() {
         let c = CELL / 2.0;
@@ -283,7 +285,11 @@ mod tests {
             values.iter().copied().fold(f32::MIN, f32::max)
                 - values.iter().copied().fold(f32::MAX, f32::min)
         };
-        assert_eq!((span(|p| p.x), span(|p| p.y)), (3.0, 6.0), "drawing 3 × 6");
+        assert_eq!(
+            (span(|p| p.x), span(|p| p.y)),
+            (3.5, 7.0),
+            "drawing 3.5 × 7"
+        );
         assert!(span(|p| p.y) <= BOX);
         // 90° angle: the arms are perpendicular.
         let (a, v, b) = (right[0], right[1], right[2]);
@@ -293,7 +299,7 @@ mod tests {
         assert_eq!(Way::open(true), Way::Down);
     }
 
-    /// Whatever space it gets, the arrow is the same: box 12 and a line of two pixels at 11, 16 and
+    /// Whatever space it gets, the arrow is the same: box 12 and the line of every icon at 11, 16 and
     /// 40; in an odd space it moves whole to the nearest pixel.
     #[test]
     fn a_chevron_keeps_its_size_in_any_place() {
@@ -305,15 +311,15 @@ mod tests {
                 .flat_map(|line| line.points.iter().copied())
                 .collect();
             let first = points[0];
-            assert!(
-                (points[1].x - side / 2.0 - STROKE).abs() <= 0.5,
-                "off the middle"
-            );
+            // The slanted line goes through the middles of pixels, which puts the drawing a quarter of
+            // a point off the middle; an odd space adds half a pixel.
+            let middle = (points[0].x + points[1].x) / 2.0;
+            assert!((middle - side / 2.0).abs() <= 0.75, "off the middle");
             let shape: Vec<_> = points.iter().map(|p| *p - first).collect();
             (shape, outline.width)
         };
         let base = at(CELL);
-        assert_eq!(base.1, 2.0);
+        assert_eq!(base.1, 1.5);
         for side in [11.0, 12.0, 14.0, 40.0] {
             assert_eq!(at(side), base, "space {side}");
         }

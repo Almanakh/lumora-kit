@@ -68,6 +68,7 @@ pub struct Scope<'a, M> {
     content: Content<'a, M>,
     over: Over<'a>,
     ground: Option<f32>,
+    lit: Option<f32>,
 }
 
 enum Content<'a, M> {
@@ -103,6 +104,7 @@ pub fn scope<'a, M>(content: impl Into<Element<'a, M>>) -> Scope<'a, M> {
             pops_out: false,
         },
         ground: None,
+        lit: None,
     }
 }
 
@@ -118,6 +120,7 @@ pub fn scope_with<'a, M>(build: impl FnOnce() -> Element<'a, M> + 'a) -> Scope<'
             pops_out: false,
         },
         ground: None,
+        lit: None,
     }
 }
 
@@ -142,6 +145,14 @@ impl<'a, M> Scope<'a, M> {
     #[must_use]
     pub(super) fn ground(mut self, radius: f32) -> Self {
         self.ground = Some(radius);
+        self
+    }
+
+    /// The content, with corners of this radius, keeps its own light and colours when the panel it is
+    /// in goes dimmer because another one is in use: a film is watched while the hands are elsewhere.
+    #[must_use]
+    pub fn lit(mut self, radius: f32) -> Self {
+        self.lit = Some(radius);
         self
     }
 
@@ -182,6 +193,7 @@ impl<'a, M: 'a> From<Scope<'a, M>> for Element<'a, M> {
             content,
             over,
             ground,
+            lit,
         } = scope;
         let content = match content {
             Content::Built(content) => content,
@@ -195,6 +207,7 @@ impl<'a, M: 'a> From<Scope<'a, M>> for Element<'a, M> {
             content,
             over,
             ground,
+            lit,
             memo: RefCell::new(None),
         })
     }
@@ -317,6 +330,8 @@ struct Scoped<'a, M> {
     over: Over<'a>,
     /// Corners of the ground the content is, if it is one.
     ground: Option<f32>,
+    /// Corners of the content, if the dimming of its panel leaves it out.
+    lit: Option<f32>,
     /// The key and look this widget resolved, under the number of the look it is in: the overrides
     /// of one widget do not change, so it looks again only when the outer look does.
     memo: RefCell<Option<(u64, Found)>>,
@@ -486,6 +501,9 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Scoped<'_, M> {
             super::with(|look| {
                 crate::recede::note(layout.bounds(), radius, viewport, look.veil);
             });
+        }
+        if let Some(radius) = self.lit {
+            crate::recede::note(layout.bounds(), radius, viewport, crate::recede::NO_VEIL);
         }
         self.content.as_widget().draw(
             &tree.children[0],

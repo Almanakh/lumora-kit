@@ -6,6 +6,10 @@
 //! it; while it is dragged (`Status::Pressed`) the tick and a plate under the name take the
 //! selection colour. A marker is a place, not a sound: no light, no colour of a role. A press lands
 //! within [`HIT`] of the tick or on the plate.
+//!
+//! On a scale whose own lines are ticks of the same tone an end that is dragged would be lost among
+//! them: there it is a [`Marker::bound`] — a tick twice as wide in the text tone over the whole strip,
+//! and a thin line from it down through the content.
 
 use iced::mouse;
 use iced::widget::canvas::{Frame, Path};
@@ -21,6 +25,10 @@ use crate::theme;
 pub const TICK: f32 = scale::SPACE_0_5;
 /// How far below the top of its strip the tick starts.
 pub(crate) const TICK_TOP: f32 = scale::SPACE_1;
+/// Width of the tick of a [`Marker::bound`].
+const BOUND: f32 = scale::SPACE_1;
+/// How much of the dim text tone its line through the content has: it lies over the content.
+const THROUGH: f32 = 0.55;
 /// From the tick to the name.
 pub const GAP: f32 = scale::SPACE_2;
 /// How far before the tick the hover plate starts.
@@ -39,6 +47,8 @@ pub struct Marker<'a> {
     words: &'a str,
     room: Option<f32>,
     status: Status,
+    /// How far down the line of a bound goes.
+    foot: Option<f32>,
 }
 
 /// The words of a marker: bold body text, as a name of a place.
@@ -59,6 +69,7 @@ impl<'a> Marker<'a> {
             words,
             room: None,
             status: Status::Rest,
+            foot: None,
         }
     }
 
@@ -67,6 +78,17 @@ impl<'a> Marker<'a> {
     pub fn room(self, room: f32) -> Self {
         Self {
             room: Some(room),
+            ..self
+        }
+    }
+
+    /// The end of what is edited here, seen among the lines of the scale: a tick twice as wide, in the
+    /// text tone over the whole strip, its middle where the plain tick has it, and a thin line from the
+    /// strip down to `foot`.
+    #[must_use]
+    pub fn bound(self, foot: f32) -> Self {
+        Self {
+            foot: Some(foot),
             ..self
         }
     }
@@ -135,11 +157,36 @@ impl<'a> Marker<'a> {
                 (line, crate::ink::contrast_color(line))
             }
         };
-        let tick_box = standard::snap_canvas(Rectangle::new(
-            Point::new(self.x, self.top + TICK_TOP),
-            Size::new(TICK, (self.height - TICK_TOP).max(0.0)),
-        ));
+        let tick_box = match self.foot {
+            None => Rectangle::new(
+                Point::new(self.x, self.top + TICK_TOP),
+                Size::new(TICK, (self.height - TICK_TOP).max(0.0)),
+            ),
+            Some(_) => Rectangle::new(
+                Point::new(self.x + (TICK - BOUND) / 2.0, self.top),
+                Size::new(BOUND, self.height),
+            ),
+        };
+        let tick_box = standard::snap_canvas(tick_box);
+        let held = self.status == Status::Pressed;
+        let tick = match self.foot {
+            Some(_) if !held => theme::text(),
+            _ => tick,
+        };
         frame.fill_rectangle(tick_box.position(), tick_box.size(), tick);
+        if let Some(foot) = self.foot {
+            let top = tick_box.y + tick_box.height;
+            let through = standard::snap_canvas(Rectangle::new(
+                Point::new(tick_box.center_x() - scale::SPACE_PX / 2.0, top),
+                Size::new(scale::SPACE_PX, (foot - top).max(0.0)),
+            ));
+            let ink = if held {
+                line
+            } else {
+                crate::motion::fade(theme::text_dim(), THROUGH)
+            };
+            frame.fill_rectangle(through.position(), through.size(), ink);
+        }
         if !self.words.is_empty() {
             let mut label = Label::new(
                 self.words,

@@ -68,15 +68,19 @@ pub(super) struct Laid {
     pub(super) low: bool,
 }
 
+/// How wide the clear edge is under a line of words, and at the sides and the foot of a panel.
+pub(super) const CLEAR_LOW: f32 = 2.4;
+pub(super) const CLEAR_PANEL: f32 = 7.2;
+
 impl Laid {
     /// How wide its clear edge is, logical points: at the sides and the foot, and at the head, where the
     /// keys of a panel are near.
     fn clear(&self) -> [f32; 2] {
         match (self.low, self.b.height) {
-            (true, ..=24.0) => [2.4; 2],
+            (true, ..=24.0) => [CLEAR_LOW; 2],
             (true, _) => [4.0; 2],
             (false, ..=48.0) => [super::CLEAR_FOOT; 2],
-            (false, _) => [7.2, 3.2],
+            (false, _) => [CLEAR_PANEL, 3.2],
         }
     }
 }

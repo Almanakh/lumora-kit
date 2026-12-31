@@ -39,6 +39,9 @@ use crate::style::{Case, Part, State as Pseudo};
 use crate::transition::{Between, Fade};
 use crate::{ink, motion, scheme as look};
 
+/// The mark of what is left out of a row, the same in every language.
+pub(crate) const LEFT_OUT: &str = "…";
+
 /// The height of a regular word button.
 pub const HEIGHT: f32 = crate::standard::ROW_CONTROL;
 /// The icon to the left of the word.
@@ -245,6 +248,8 @@ pub struct Word<'a, M> {
     role: Option<Means>,
     /// The plate is the closed face of a select.
     face: Option<Face>,
+    /// The press is for the part around it ([`Word::opens`]).
+    opens: bool,
 }
 
 /// A button with the word `words`.
@@ -286,6 +291,7 @@ pub fn word<'a, M>(words: impl Into<String>) -> Word<'a, M> {
         trailing: None,
         role: None,
         face: None,
+        opens: false,
     }
 }
 
@@ -465,6 +471,17 @@ impl<'a, M> Word<'a, M> {
         }
     }
 
+    /// The button opens what is around it, a [`popover`](super::popover) or a
+    /// [`menu::dropdown`](super::menu::dropdown): it answers the mouse as any other and leaves the
+    /// press to it.
+    #[must_use]
+    pub fn opens(self) -> Self {
+        Self {
+            opens: true,
+            ..self
+        }
+    }
+
     /// A press action if there is one; without it the button is faded and inert.
     #[must_use]
     pub fn on_press_maybe(self, message: Option<M>) -> Self {
@@ -582,6 +599,15 @@ impl<'a, M> Word<'a, M> {
             min_width: side,
             square: Some(side),
             pad: Some(0.0),
+            ..self
+        }
+    }
+
+    /// A square that grew sideways for a longer word, still in its middle: a number of three digits.
+    pub(crate) fn wide(self, width: f32) -> Self {
+        Self {
+            square: Some(width),
+            min_width: width,
             ..self
         }
     }
@@ -767,6 +793,7 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
             .find(|size| size.button().height == word.height)
             .unwrap_or_default();
         let measure = measure_of(word.height, word.pad, word.tray).map(|(kind, _)| kind);
+        let disabled = word.inert();
         let meaning = {
             // The words name the button; a glyph alone is named by its tip.
             let name = match (&word.name, word.words.trim()) {
@@ -774,7 +801,6 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
                 (None, "") => tip.map_or("", meaning::name_of_tip).to_owned(),
                 (None, words) => words.to_owned(),
             };
-            let disabled = word.on_press.is_none() || word.status == Some(Status::Disabled);
             match (word.tab, word.chip) {
                 _ if word.role == Some(Means::Radio) => {
                     Meaning::new(Means::Radio, name).selected(word.chosen)
@@ -830,11 +856,7 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
                 let (font, color) = match word.tail_look {
                     TailLook::Quiet => (crate::theme::font(), quiet),
                     // A count of a button with no action fades with its word.
-                    TailLook::Mono
-                        if word.on_press.is_none() || word.status == Some(Status::Disabled) =>
-                    {
-                        (mono, faded(dim))
-                    }
+                    TailLook::Mono if disabled => (mono, faded(dim)),
                     TailLook::Mono => (mono, dim),
                     TailLook::Mark => (mono, crate::theme::selection()),
                 };
@@ -897,6 +919,7 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
             focus_id: id.map(iced::widget::Id::new),
             focused: word.focused,
             face,
+            opens: word.opens && word.status != Some(Status::Disabled),
             size,
         });
         let raw = if face.is_some() {
@@ -918,6 +941,10 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
 }
 
 impl<M> Word<'_, M> {
+    fn inert(&self) -> bool {
+        (self.on_press.is_none() && !self.opens) || self.status == Some(Status::Disabled)
+    }
+
     /// Its row of the style table, and whether it is on (chosen, open) there.
     fn case(&self) -> (Case, bool) {
         self.case_when(self.on)
@@ -1071,6 +1098,7 @@ struct Raw<'a, M> {
     focus_id: Option<iced::widget::Id>,
     focused: bool,
     face: Option<Face>,
+    opens: bool,
     size: PartSize,
 }
 
@@ -1098,8 +1126,14 @@ impl<M> Raw<'_, M> {
     fn enabled(&self) -> bool {
         match self.face {
             Some(face) => face.enabled,
-            None => self.on_press.is_some(),
+            None => self.on_press.is_some() || self.opens,
         }
+    }
+
+    /// Whether the press stays with the button: a face leaves it to the select around it, a button
+    /// that [opens](Word::opens) something to that.
+    fn keeps_press(&self) -> bool {
+        self.face.is_none() && !self.opens
     }
 
     /// Plate rounding: in a tray as a kit key, standalone as a field or a list.
@@ -1275,8 +1309,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                     state.ripple = Some(Ripple::new(at));
                     shell.request_redraw();
                 }
-                // A face leaves the press to the select around it, which opens on it.
-                if self.face.is_none() {
+                if self.keeps_press() {
                     shell.capture_event();
                 }
             }
@@ -1294,7 +1327,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                 {
                     shell.publish(message);
                 }
-                if self.face.is_none() {
+                if self.keeps_press() {
                     shell.capture_event();
                 }
             }
@@ -1787,7 +1820,7 @@ mod tests {
     fn width_of(word: Word<'static, ()>) -> f32 {
         let renderer = iced::futures::executor::block_on(
             <iced::Renderer as iced_test::core::renderer::Headless>::new(
-                iced::Font::DEFAULT,
+                look::with(|look| look.fonts.body),
                 iced::Pixels(12.0),
                 Some("tiny-skia"),
             ),
@@ -2057,6 +2090,8 @@ mod tests {
     fn an_icon_alone_stands_in_the_middle_of_its_square() {
         const SIDE: f32 = 20.0;
         for scale in [1.0, 1.25, 1.5] {
+            // The icon is put on the pixels of the window it is drawn in.
+            crate::testing::update(|now| now.scale = scale);
             let view: Element<'static, ()> = iced::widget::container(
                 word::<()>("")
                     .glyph(crate::icon::Icon::ADD)
@@ -2087,6 +2122,7 @@ mod tests {
                 "{scale}: the icon's centre {centre} against the square's {middle}"
             );
         }
+        crate::testing::update(|now| now.scale = 1.0);
     }
 
     use crate::icon::Icon as Glyph;

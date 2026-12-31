@@ -110,9 +110,8 @@ fn the_content_corner_is_inside_the_shape() {
         inset(crate::standard::DIALOG.live_r(), 1.0),
         Inset { x: 6.0, y: 4.0 }
     );
-    // The strip of a window panel holds a header of 24 below that inset, the closed bottom panel 22.
+    // The strip of a window panel holds a header of 24 below that inset.
     assert_eq!(strip_h(), crate::standard::ROW_CONTROL);
-    assert_eq!(dock_strip_h(), crate::standard::ROW_CONTROL - 2.0);
 }
 
 /// A surface to check: name, look, whether all corners are rounded.
@@ -568,4 +567,70 @@ fn a_panel_over_panels_of_glass_is_their_smoked_glass() {
     crate::scheme::set(before);
     assert_eq!((skin.fill, skin.fill.a), (smoke, 1.0));
     assert!(skin.plate.is_none(), "it is not cut from the sheet");
+}
+
+/// A risen panel and the last line under it are one ground in every theme: no edge, no gap and no other tone
+/// where they meet, side to side, wherever the line falls between two pixels. Its head is round, its foot is not.
+#[test]
+fn a_risen_panel_is_one_ground_with_the_last_line() {
+    use crate::parts::status;
+    use iced::widget::{Space, column};
+    let cases = [
+        (1.0_f32, 80.0),
+        (1.0, 80.4),
+        (1.0, 79.6),
+        (1.5, 80.0),
+        (2.0, 80.3),
+    ];
+    for theme in ThemeName::EVERY {
+        for (scale, high) in cases {
+            let size = Size::new(200.0, high + status::HEIGHT);
+            look::update(|now| {
+                *now = Choice {
+                    theme,
+                    scale,
+                    ..Choice::default()
+                }
+            });
+            let shot = |ground: bool| {
+                let risen: Element<'static, ()> = if ground {
+                    risen(Space::new().width(Length::Fill).height(high), None)
+                } else {
+                    Space::new().height(high).into()
+                };
+                let window = column![risen, status::strip(Space::new())];
+                frame::pixels(window.into(), size, scale)
+            };
+            let (seen, bare) = (shot(true), shot(false));
+            let device = |v: f32| (v * scale).round() as usize;
+            let (width, height) = (device(size.width), device(size.height));
+            let line = pixel(&seen, width, width / 2, height - 3);
+            let case = format!("{} {high} @{scale}", theme.name());
+            let foot = device(high);
+            for y in foot / 2..height - 1 {
+                for x in [0, width / 2, width - 1] {
+                    let here = pixel(&seen, width, x, y);
+                    assert!(!far(here, line, 1), "{case}: {x} {y}: {here:?} {line:?}");
+                }
+            }
+            for x in [0, width - 1] {
+                let (corner, under) = (pixel(&seen, width, x, 0), pixel(&bare, width, x, 0));
+                assert_eq!(corner, under, "{case}: the head is round at {x}");
+            }
+        }
+    }
+    // The samples of the kit give the line, the title and the window one tone: here the line has its own.
+    look::rebuild();
+    let mut own = crate::scheme::with(Clone::clone);
+    own.colors.activity = theme::mix(theme::activity(), theme::text(), 0.3);
+    crate::scheme::set(own);
+    let window = column![
+        risen(Space::new().width(Length::Fill).height(80.0), None::<()>),
+        status::strip(Space::new())
+    ];
+    let seen = frame::pixels(window.into(), Size::new(200.0, 100.0), 1.0);
+    let [over, under] = [70, 95].map(|y| pixel(&seen, 200, 100, y));
+    assert_eq!(over, under);
+    assert!(far(over, [5, 5, 6, 255], 20), "{over:?}");
+    look::rebuild();
 }

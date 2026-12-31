@@ -202,3 +202,74 @@ fn a_scrolled_display_takes_its_ground_along() {
     }
     assert_eq!(rows, 30, "the display shows whole");
 }
+
+/// The middle of a panel with a picture on it, and the plate beside the picture.
+fn picture_and_plate(view: Element<'_, ()>, scale: f32) -> [[u8; 3]; 2] {
+    let frame = crate::testing::pixels(view, ROOM, scale);
+    [
+        pixel(&frame, scale, 60.0, 50.0),
+        pixel(&frame, scale, 10.0, 50.0),
+    ]
+}
+
+/// A film stays as bright as it is while its panel dims: on a palette with places and on one with
+/// a single veil, straight on the plate and inside a display.
+#[test]
+fn what_is_lit_keeps_its_light_in_a_panel_that_is_not_active() {
+    const FILM: [u8; 3] = [90, 40, 160];
+    let film = |lit: bool| -> Element<'static, ()> {
+        let film = container(Space::new().width(Length::Fill).height(Length::Fill))
+            .style(|_| container::background(crate::cast::tone(FILM.map(f32::from))));
+        let film = scheme::scope(film);
+        if lit { film.lit(6.0) } else { film }.into()
+    };
+    let around = |content: Element<'static, ()>| -> Element<'static, ()> {
+        container(content)
+            .padding(20)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    };
+    let plain =
+        |palette: Palette, content: Element<'static, ()>, focus: f32| -> Element<'static, ()> {
+            scheme::scope_with(move || {
+                surface::panel(
+                    content,
+                    focus,
+                    surface::PanelOptions::default(),
+                    false,
+                    None,
+                )
+            })
+            .vars(move |vars| vars.palette = palette)
+            .into()
+        };
+    for scale in [1.0, 1.25, 1.5] {
+        for (name, view) in [
+            (
+                "light",
+                &(|lit, focus| plain(Palette::light(), around(film(lit)), focus))
+                    as &dyn Fn(bool, f32) -> Element<'static, ()>,
+            ),
+            ("dark", &|lit, focus| {
+                plain(Palette::dark(), around(film(lit)), focus)
+            }),
+            ("material", &|lit, focus| {
+                in_a_material(around(film(lit)), focus)
+            }),
+            ("display", &|lit, focus| {
+                in_a_material(around(surface::screen(film(lit))), focus)
+            }),
+        ] {
+            let [picture, plate] = picture_and_plate(view(true, 0.0), scale);
+            assert_eq!(picture, FILM, "{name} {scale}");
+            let [paler, same_plate] = picture_and_plate(view(false, 0.0), scale);
+            assert_ne!(paler, FILM, "{name} {scale}: nothing dims here");
+            // The plate round it dims as it did.
+            assert!(
+                same(plate, same_plate),
+                "{name} {scale}: {plate:?} for {same_plate:?}"
+            );
+        }
+    }
+}

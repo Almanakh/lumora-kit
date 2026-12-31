@@ -54,6 +54,8 @@ pub struct ListRow<'a, M> {
     found: f32,
     status: Option<Status>,
     on_press: Option<M>,
+    /// What stands before the icon, and what the row is said to be: a tree gives its rows both.
+    lead: Option<(Element<'a, M>, Meaning)>,
 }
 
 /// A row that says `label`.
@@ -68,10 +70,30 @@ pub fn list_row<'a, M>(label: impl Into<Cow<'a, str>>) -> ListRow<'a, M> {
         found: 0.0,
         status: None,
         on_press: None,
+        lead: None,
     }
 }
 
 impl<'a, M> ListRow<'a, M> {
+    /// The row of a tree: `part` before its icon, right at the edge of the row, and its meaning.
+    pub(crate) fn lead(mut self, part: impl Into<Element<'a, M>>, meaning: Meaning) -> Self {
+        self.lead = Some((part.into(), meaning));
+        self
+    }
+
+    pub(crate) fn words(&self) -> &str {
+        &self.label
+    }
+
+    pub(crate) fn is_checked(&self) -> bool {
+        self.checked
+    }
+
+    /// What its own press says.
+    pub(crate) fn press(&self) -> Option<&M> {
+        self.on_press.as_ref()
+    }
+
     /// The same row with `icon` before the words.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
@@ -302,6 +324,12 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         let (words, quiet) = inks(live, part.checked);
 
         let mut line = Line::new().height(Length::Fill).align_y(Alignment::Center);
+        let mut pad_left = standard::LIST_ROW.live().pad_left;
+        let mut meaning = Meaning::new(Role::Option, part.label.as_ref()).selected(part.checked);
+        if let Some((lead, own)) = part.lead {
+            (pad_left, meaning) = (0.0, own);
+            line = line.push(lead);
+        }
         if let Some(icon) = part.icon {
             line = line
                 .push(icon::view(icon, chevron::CELL, quiet))
@@ -337,12 +365,11 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
             line = line.push(space().width(END_GAP)).push(trailing);
         }
 
-        let meaning = Meaning::new(Role::Option, part.label.as_ref()).selected(part.checked);
         let body = container(line)
             .width(Length::Fill)
             .height(standard::LIST_ROW.live().height)
             .padding(Padding {
-                left: standard::LIST_ROW.live().pad_left,
+                left: pad_left,
                 right: standard::LIST_ROW.live().pad_right,
                 ..Padding::ZERO
             });
@@ -363,7 +390,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
                 part: "list row",
                 measure: Some("LIST_ROW"),
                 padding: Padding {
-                    left: standard::LIST_ROW.live().pad_left,
+                    left: pad_left,
                     right: standard::LIST_ROW.live().pad_right,
                     ..Padding::ZERO
                 },

@@ -28,7 +28,7 @@ pub(crate) fn round_dot() -> Border {
 }
 
 /// The outline of a circle `side` across.
-fn circle(side: f32) -> Border {
+pub(crate) fn circle(side: f32) -> Border {
     Border {
         radius: (side / 2.0).into(),
         ..Border::default()
@@ -38,14 +38,31 @@ fn circle(side: f32) -> Border {
 /// A round dot of `colour` (`theme::DOT`) by itself: the badge's, the one a menu item takes for what
 /// has a colour of its own, a state said by a colour in a bar.
 pub fn dot(colour: Color) -> Dot {
-    Dot { colour, ring: None }
+    Dot {
+        colour,
+        face: Face::Full,
+    }
+}
+
+/// The line of a [hollow](Dot::hollow) dot. More than a hair: a hair round so small a circle is
+/// lost beside the words.
+const HOLLOW_LINE: f32 = 1.5;
+
+/// How a dot is drawn.
+#[derive(Clone, Copy)]
+enum Face {
+    Full,
+    /// Smaller, with a ring of this ground around it.
+    Ringed(Color),
+    /// Only its line.
+    Hollow,
 }
 
 /// A dot; see [`dot`]. Becomes an element with `into()`.
 #[must_use]
 pub struct Dot {
     colour: Color,
-    ring: Option<Color>,
+    face: Face,
 }
 
 impl Dot {
@@ -53,16 +70,26 @@ impl Dot {
     /// of the lines of its icon.
     pub fn ringed(self, ground: Color) -> Self {
         Self {
-            ring: Some(ground),
+            face: Face::Ringed(ground),
+            ..self
+        }
+    }
+
+    /// The same dot empty inside, a line of its colour: what it says is off or away now. It takes the
+    /// room of the full one, so what stands beside it does not move when the state changes. The
+    /// colour is the faint text, as of a [lamp](super::lamp) that is off.
+    pub fn hollow(self) -> Self {
+        Self {
+            face: Face::Hollow,
             ..self
         }
     }
 
     /// Its width and height, the ring with it.
     pub fn side(&self) -> f32 {
-        match self.ring {
-            Some(_) => scale::SPACE_1_5 + 2.0 * standard::hair(),
-            None => theme::DOT,
+        match self.face {
+            Face::Ringed(_) => scale::SPACE_1_5 + 2.0 * standard::hair(),
+            Face::Full | Face::Hollow => theme::DOT,
         }
     }
 }
@@ -70,14 +97,19 @@ impl Dot {
 impl<'a, M: 'a> From<Dot> for Element<'a, M> {
     fn from(part: Dot) -> Self {
         let side = part.side();
+        let (fill, color, width) = match part.face {
+            Face::Full => (Some(part.colour), Color::TRANSPARENT, 0.0),
+            Face::Ringed(ground) => (Some(part.colour), ground, standard::hair()),
+            Face::Hollow => (None, part.colour, HOLLOW_LINE),
+        };
         let border = Border {
-            color: part.ring.unwrap_or(Color::TRANSPARENT),
-            width: part.ring.map_or(0.0, |_| standard::hair()),
+            color,
+            width,
             ..circle(side)
         };
         container(Space::new().width(side).height(side))
             .style(move |_| container::Style {
-                background: Some(Background::Color(part.colour)),
+                background: fill.map(Background::Color),
                 border,
                 ..container::Style::default()
             })
@@ -199,6 +231,22 @@ fn paint(tone: Tone, count: bool) -> Paint {
         _ => theme::tinted(dot).0,
     };
     plain(fill, theme::readable(dot, fill, COUNT_INK_MIN), dot)
+}
+
+/// The plate of a badge in `tone` for a part that says more than a few words: its style, the ink of
+/// the words on it and the colour of its mark.
+pub(crate) fn plate(tone: Tone) -> (container::Style, Color, Color) {
+    let paint = paint(tone, false);
+    let style = container::Style {
+        background: Some(Background::Color(paint.fill)),
+        border: Border {
+            color: paint.edge.unwrap_or(Color::TRANSPARENT),
+            width: paint.edge.map_or(0.0, |_| paint.line),
+            radius: standard::Radius::Tray.live().into(),
+        },
+        ..container::Style::default()
+    };
+    (style, paint.ink, paint.dot)
 }
 
 impl<'a, M: 'a> From<Badge<'a>> for Element<'a, M> {
@@ -357,6 +405,45 @@ mod tests {
         let dotted = size_of(badge("Saved").dot()).width;
         assert!((dotted - plain - theme::DOT - scale::SPACE_1_5).abs() < 0.01);
         assert_eq!(size_of(badge("Saved").wide()).width, 400.0);
+    }
+
+    /// A hollow dot stands where the full one does and takes its room; inside it is the ground.
+    #[test]
+    fn a_hollow_dot_is_a_ring_in_the_room_of_the_full_one() {
+        let ink = theme::text_faint();
+        assert_eq!(dot(ink).hollow().side(), dot(ink).side());
+        const SIDE: usize = 16;
+        let room = Size::new(SIDE as f32, SIDE as f32);
+        let drawn = |part: Option<Dot>| {
+            let part: Element<'static, ()> =
+                part.map_or_else(|| Space::new().into(), Element::from);
+            crate::testing::pixels(container(part).center(Length::Fill).into(), room, 1.0)
+        };
+        let (none, full, hollow) = (
+            drawn(None),
+            drawn(Some(dot(ink))),
+            drawn(Some(dot(ink).hollow())),
+        );
+        let at = |frame: &[u8], x: usize, y: usize| {
+            let i = (y * SIDE + x) * 4;
+            [frame[i], frame[i + 1], frame[i + 2]]
+        };
+        // The dot is from 4 to 12: its middle, its line on the left and on the top.
+        for (x, y) in [(7, 7), (8, 8), (6, 8), (9, 7)] {
+            assert_eq!(at(&hollow, x, y), at(&none, x, y), "empty at {x}, {y}");
+            assert_ne!(at(&full, x, y), at(&none, x, y), "full at {x}, {y}");
+        }
+        for (x, y) in [(4, 8), (11, 8), (8, 4), (8, 11)] {
+            assert_eq!(at(&hollow, x, y), at(&full, x, y), "the line at {x}, {y}");
+        }
+        // Outside the full one there is nothing of it.
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                if at(&full, x, y) == at(&none, x, y) {
+                    assert_eq!(at(&hollow, x, y), at(&none, x, y), "outside at {x}, {y}");
+                }
+            }
+        }
     }
 
     /// The words of a badge and of a count read on their plate, in every tone and theme.

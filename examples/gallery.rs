@@ -6,6 +6,12 @@
 //! cargo run --example gallery -- --shot knob.png knob light     # another page, on Light
 //! cargo run --example gallery -- --shot i.png variants dark 300 100  # the inspector at a point
 //! cargo run --example gallery -- --shot p.png audio_panel       # that example, Dark and Light
+//! cargo run --example gallery -- --shot f.png forms             # the same of the form
+//! cargo run --example gallery -- --shot f.png effects           # and of the page of effects
+//! cargo run --example gallery -- --shot e.png event             # and of the settings of an event
+//! cargo run --example gallery -- --shot c.png contrast          # the form, and with more contrast asked for
+//! cargo run --example gallery -- --shot f.png files             # and of the window with files
+//! cargo run --example gallery -- --shot w.png page              # the page at three widths
 //! ```
 //!
 //! The list on the left and the sheets come from the same catalog the kit's own tests draw their
@@ -36,6 +42,27 @@ mod catalog;
 #[path = "audio_panel.rs"]
 mod audio_panel;
 
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "event.rs"]
+mod event;
+
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "forms.rs"]
+mod forms;
+
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "effects.rs"]
+mod effects;
+
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "files.rs"]
+mod files;
+
+#[cfg(feature = "flex")]
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "page.rs"]
+mod page;
+
 /// The page of variants and sizes; the other pages are the parts of the catalog.
 const VARIANTS: usize = 0;
 
@@ -62,6 +89,10 @@ struct Gallery {
 
 /// The look is data: a palette and the person's options, set once and again on every change.
 fn apply(theme: Theme, glow: u16) {
+    apply_with(theme, glow, scheme::Contrast::NoPreference);
+}
+
+fn apply_with(theme: Theme, glow: u16, contrast: scheme::Contrast) {
     let palette = match theme {
         Theme::Dark => Palette::dark(),
         Theme::Light => Palette::light(),
@@ -69,6 +100,7 @@ fn apply(theme: Theme, glow: u16) {
     // The kit's tables are `#[non_exhaustive]`: an application sets the fields of a default.
     let mut options = Options::default();
     options.glow = glow;
+    options.prefers.contrast = contrast;
     scheme::set(Look::build(palette, options));
 }
 
@@ -96,7 +128,7 @@ impl Gallery {
 
     /// The page with the kit's inspector over it in a debug build: Ctrl+Shift+I, then point.
     fn window(&self) -> Element<'_, Message> {
-        let view = self.view();
+        let view = lumora_kit::focus::keyboard(self.view());
         #[cfg(debug_assertions)]
         let view = lumora_kit::inspect::inspector(view);
         view
@@ -436,6 +468,78 @@ fn shot_audio_panel(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     write(path, &frames)
 }
 
+/// The example `forms` on Dark and on Light side by side.
+fn shot_forms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let form = forms::Form::new();
+    let mut frames = Vec::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        apply(theme, scheme::DEFAULT_GLOW);
+        frames.push(draw(form.view(), Size::new(656.0, 504.0), None)?);
+    }
+    write(path, &frames)
+}
+
+/// The example `forms` as it is, with the keyboard on its third part, and where the person asks for more
+/// contrast.
+fn shot_contrast(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let form = forms::Form::new();
+    let mut frames = Vec::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        for contrast in [scheme::Contrast::NoPreference, scheme::Contrast::More] {
+            apply_with(theme, scheme::DEFAULT_GLOW, contrast);
+            frames.push(draw_after(form.view(), Size::new(656.0, 504.0), None, 3)?);
+        }
+    }
+    write(path, &frames)
+}
+
+/// The example `effects` as it begins.
+fn shot_effects(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    apply(Theme::Dark, scheme::DEFAULT_GLOW);
+    let page = effects::Page::new();
+    write(path, &[draw(page.view(), Size::new(656.0, 560.0), None)?])
+}
+
+/// The example `event` on Dark and on Light side by side.
+fn shot_event(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let event = event::Event::new();
+    let mut frames = Vec::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        apply(theme, scheme::DEFAULT_GLOW);
+        frames.push(draw(event.view(), Size::new(464.0, 400.0), None)?);
+    }
+    write(path, &frames)
+}
+
+/// The example `files` on Dark and on Light side by side.
+fn shot_files(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let files = files::Files::new();
+    let mut frames = Vec::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        apply(theme, scheme::DEFAULT_GLOW);
+        let size = Size::new(720.0, 560.0);
+        if frames.is_empty() {
+            // The clock of the bar without an end starts with its first frame: a still one would show it empty.
+            draw(files.view(), size, None)?;
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+        frames.push(draw(files.view(), size, None)?);
+    }
+    write(path, &frames)
+}
+
+/// The example `page` in windows of three widths.
+#[cfg(feature = "flex")]
+fn shot_page(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let page = page::Page::new();
+    apply(Theme::Dark, scheme::DEFAULT_GLOW);
+    let mut frames = Vec::new();
+    for width in [380.0, 720.0, 1100.0] {
+        frames.push(draw(page.view(), Size::new(width, 640.0), None)?);
+    }
+    write(path, &frames)
+}
+
 /// One page of the gallery, for the picture in the README.
 fn shot(
     path: &str,
@@ -473,6 +577,17 @@ fn draw<M>(
     size: Size,
     point: Option<iced::Point>,
 ) -> Result<Frame, Box<dyn std::error::Error>> {
+    draw_after(view, size, point, 0)
+}
+
+/// The same after `tabs` presses of Tab.
+fn draw_after<M>(
+    view: Element<'_, M>,
+    size: Size,
+    point: Option<iced::Point>,
+    tabs: usize,
+) -> Result<Frame, Box<dyn std::error::Error>> {
+    use iced::keyboard::{self, Key, key};
     use iced_test::core::clipboard;
     use iced_test::core::renderer::{Headless, Style};
     use iced_test::runtime::user_interface::{Cache, UserInterface};
@@ -489,8 +604,20 @@ fn draw<M>(
         iced::mouse::Cursor::Available,
     );
     let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(motion::now()));
+    let named = Key::Named(key::Named::Tab);
+    let tab = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: named.clone(),
+        modified_key: named,
+        physical_key: key::Physical::Code(key::Code::Tab),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let mut events = vec![tab; tabs];
+    events.push(redraw);
     let _ = ui.update(
-        &[redraw],
+        &events,
         cursor,
         &mut renderer,
         &mut clipboard::Null,
@@ -533,6 +660,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let page = args.next().filter(|page| page != "variants");
         if page.as_deref() == Some("audio_panel") {
             return shot_audio_panel(&path);
+        }
+        if page.as_deref() == Some("forms") {
+            return shot_forms(&path);
+        }
+        if page.as_deref() == Some("contrast") {
+            return shot_contrast(&path);
+        }
+        if page.as_deref() == Some("effects") {
+            return shot_effects(&path);
+        }
+        if page.as_deref() == Some("event") {
+            return shot_event(&path);
+        }
+        if page.as_deref() == Some("files") {
+            return shot_files(&path);
+        }
+        #[cfg(feature = "flex")]
+        if page.as_deref() == Some("page") {
+            return shot_page(&path);
         }
         let light = args.next().as_deref() == Some("light");
         let mut number = || args.next().and_then(|n| n.parse().ok());

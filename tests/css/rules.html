@@ -1,0 +1,117 @@
+<!--
+One rule a page, each of them once stood elsewhere than in a browser or was near to one that did: a column as high
+as its content, a box of a shape (`aspect-ratio`), limits, words and lines. Measured and compared as `pages.html` is.
+-->
+<page name="column-1"><div><div style="display:flex;flex-direction:column;gap:10%"><div style="height:50px"></div><div style="height:50px"></div></div></div></page>
+<page name="column-2"><div><div style="display:grid;gap:10%"><div style="height:50px"></div><div style="height:50px"></div></div></div></page>
+<page name="column-3"><div><div style="display:grid;gap:10%;grid-template-rows:1fr 2fr"><div style="height:50px"></div><div style="height:50px"></div></div></div></page>
+<page name="column-4"><div><div style="display:grid;gap:10%;height:200px"><div style="height:50px"></div><div style="height:50px"></div></div></div></page>
+<page name="column-5"><div><div style="display:flex;flex-wrap:wrap;gap:10%"><div style="height:50px;width:200px"></div><div style="height:50px;width:200px"></div></div></div></page>
+<page name="column-6"><div><div style="display:flex;flex-direction:column;gap:10%;min-height:200px"><div style="height:50px"></div><div style="height:50px"></div></div></div></page>
+<page name="column-7"><div><div style="display:flex;flex-direction:column"><div style="flex:1 0 0px;height:64px">One</div><div style="height:50px"></div></div></div></page>
+<page name="column-8"><div><div style="display:flex;flex-direction:column;min-height:200px"><div style="flex:1 0 0px;height:64px">One</div><div style="height:50px"></div></div></div></page>
+<page name="column-9"><div><div style="display:flex;flex-direction:column;min-height:200px"><div style="flex:1;height:64px">One</div><div style="flex:1 0 30px"></div></div></div></page>
+<page name="column-10"><div><div style="display:flex;flex-direction:column"><div style="flex:1 0 40px;height:10px">One</div><div style="height:50px"></div></div></div></page>
+<page name="shape-1"><div><div style="aspect-ratio:1;max-height:50px"></div></div></page>
+<page name="shape-2"><div><div style="aspect-ratio:1;max-height:50px">incomprehensibilities</div></div></page>
+<page name="shape-3"><div><div style="aspect-ratio:1;max-height:50px;width:100px"></div></div></page>
+<page name="shape-4"><div><div style="aspect-ratio:1;min-height:500px"></div></div></page>
+<page name="shape-5"><div><div style="aspect-ratio:1;min-height:50px;width:20px"></div></div></page>
+<page name="shape-6"><div><div style="aspect-ratio:1;min-height:50px;width:fit-content">One</div></div></page>
+<page name="shape-7"><div><div style="aspect-ratio:1;max-height:10px;width:fit-content">One</div></div></page>
+<page name="shape-8"><div><div style="aspect-ratio:1;height:50px;max-width:20px"></div></div></page>
+<page name="shape-9"><div><div style="aspect-ratio:1;height:50px;min-width:80px"></div></div></page>
+<page name="shape-10"><div><div style="aspect-ratio:1;height:50px;padding:10px"></div></div></page>
+<page name="shape-11"><div><div style="aspect-ratio:2;width:50px;padding:10px"></div></div></page>
+<page name="shape-12"><div><div style="aspect-ratio:2;height:20px">One two three four</div></div></page>
+<page name="shape-13"><div><div style="aspect-ratio:2;height:20px;overflow:hidden">incomprehensibilities</div></div></page>
+<page name="shape-14"><div><div style="aspect-ratio:2;width:50px">One two three four five six seven</div></div></page>
+<page name="shape-15"><div><div style="aspect-ratio:2;width:50px;max-height:30px">One two three four five six seven</div></div></page>
+<page name="shape-16"><div><div style="aspect-ratio:2;width:50px;overflow:hidden">One two three four five six seven</div></div></page>
+<page name="shape-17"><div><div style="display:flex"><div style="aspect-ratio:1">One</div></div></div></page>
+<page name="shape-18"><div><div style="display:flex"><div style="aspect-ratio:1">One</div><div style="height:100px;width:10px"></div></div></div></page>
+<page name="shape-19"><div><div style="display:flex;align-items:center"><div style="aspect-ratio:1">One</div><div style="height:100px;width:10px"></div></div></div></page>
+<page name="shape-20"><div><div style="display:flex;height:80px"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-21"><div><div style="display:flex;height:80px"><div style="aspect-ratio:2;overflow:hidden">One</div><div style="width:300px"></div></div></div></page>
+<page name="shape-22"><div><div style="display:flex;height:80px"><div style="aspect-ratio:2;min-width:0">One</div><div style="width:300px"></div></div></div></page>
+<page name="shape-23"><div><div style="display:flex;height:80px"><div style="aspect-ratio:2">One</div><div style="width:300px"></div></div></div></page>
+<page name="shape-24"><div><div style="display:flex;height:80px;align-items:center"><div style="aspect-ratio:2">One</div><div style="width:300px"></div></div></div></page>
+<page name="shape-25"><div><div style="display:flex"><div style="aspect-ratio:2;flex:1">One</div><div style="flex:1"></div></div></div></page>
+<page name="shape-26"><div><div style="display:flex"><div style="aspect-ratio:2;flex:1;width:40px"></div><div style="flex:1"></div></div></div></page>
+<page name="shape-27"><div><div style="display:flex"><div style="aspect-ratio:2;height:40px"></div><div style="width:300px"></div></div></div></page>
+<page name="shape-28"><div><div style="display:flex"><div style="aspect-ratio:2;height:40px;min-width:0"></div><div style="width:300px"></div></div></div></page>
+<page name="shape-29"><div><div style="display:flex"><div style="aspect-ratio:2;height:40px;flex:1"></div><div style="flex:1"></div></div></div></page>
+<page name="shape-30"><div><div style="display:flex"><div style="aspect-ratio:2;width:200px"></div><div style="width:200px"></div></div></div></page>
+<page name="shape-31"><div><div style="display:flex"><div style="aspect-ratio:2;width:200px;align-self:center"></div><div style="width:200px"></div></div></div></page>
+<page name="shape-32"><div><div style="display:flex"><div style="aspect-ratio:2;max-height:20px;width:200px;align-self:center"></div></div></div></page>
+<page name="shape-33"><div><div style="display:flex"><div style="aspect-ratio:2;max-height:20px;align-self:center">One two three four</div></div></div></page>
+<page name="shape-34"><div><div style="display:flex"><div style="aspect-ratio:2;min-height:40px;align-self:center">One</div></div></div></page>
+<page name="shape-35"><div><div style="display:flex;height:100px"><div style="aspect-ratio:2;max-height:20px">One two three four</div></div></div></page>
+<page name="shape-36"><div><div style="display:flex;height:100px"><div style="aspect-ratio:2;max-width:80px">One</div></div></div></page>
+<page name="shape-37"><div><div style="display:flex;flex-direction:column"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-38"><div><div style="display:flex;flex-direction:column;align-items:flex-start"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-39"><div><div style="display:flex;flex-direction:column;align-items:flex-start"><div style="aspect-ratio:1">One</div></div></div></page>
+<page name="shape-40"><div><div style="display:flex;flex-direction:column;height:100px"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-41"><div><div style="display:flex;flex-direction:column;height:100px"><div style="aspect-ratio:2;overflow:hidden">One</div></div></div></page>
+<page name="shape-42"><div><div style="display:flex;flex-direction:column;height:100px"><div style="aspect-ratio:2;min-height:0">One</div></div></div></page>
+<page name="shape-43"><div><div style="display:flex;flex-direction:column;height:100px"><div style="aspect-ratio:2;flex:1;align-self:flex-start">One</div></div></div></page>
+<page name="shape-44"><div><div style="display:flex;flex-direction:column;height:100px"><div style="aspect-ratio:2;flex:1">One</div></div></div></page>
+<page name="shape-45"><div><div style="display:flex;flex-direction:column;flex-wrap:wrap"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-46"><div><div style="display:flex;flex-direction:column"><div style="aspect-ratio:2;height:40px">One</div></div></div></page>
+<page name="shape-47"><div><div style="display:flex;flex-direction:column"><div style="aspect-ratio:2;width:40px"></div></div></div></page>
+<page name="shape-around-1"><div><div style="display:grid"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-2"><div><div style="display:grid;height:100px"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-3"><div><div style="display:grid;height:200px"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-4"><div><div style="display:grid;height:200px;align-items:start"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-5"><div><div style="display:grid;height:200px;align-items:stretch"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-6"><div><div style="display:grid;height:200px;place-items:stretch"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-7"><div><div style="display:grid;height:200px;place-items:center"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-8"><div><div style="display:grid;place-items:center"><div style="aspect-ratio:2">One</div></div></div></page>
+<page name="shape-around-9"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-10"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2"></div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-11"><div><div style="display:grid;grid-template-columns:auto 1fr"><div style="aspect-ratio:2">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-12"><div><div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div style="aspect-ratio:2">One</div><div style="height:100px">Two</div></div></div></page>
+<page name="shape-around-13"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;width:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-14"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;height:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-15"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;height:90px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-16"><div><div style="display:grid;grid-template-columns:auto 1fr"><div style="aspect-ratio:2;height:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-17"><div><div style="display:grid;grid-template-columns:1fr 1fr;height:300px"><div style="aspect-ratio:2;width:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-18"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;max-height:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-19"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;max-width:50px">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-20"><div><div style="display:grid;grid-template-columns:1fr 1fr"><div style="aspect-ratio:2;width:100%">One</div><div style="height:100px"></div></div></div></page>
+<page name="shape-around-21"><div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"><div style="aspect-ratio:1">One</div><div style="aspect-ratio:1">Two</div><div style="aspect-ratio:1">Two</div><div style="aspect-ratio:1"></div></div></div></page>
+<page name="shape-around-22"><div><div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:60px"><div style="aspect-ratio:1">One</div><div style="aspect-ratio:1;align-self:start">One</div></div></div></page>
+<page name="shape-around-23"><div><div style="display:flex;aspect-ratio:2"><div>One</div><div style="height:50%">Two</div></div></div></page>
+<page name="shape-around-24"><div><div style="display:flex;aspect-ratio:2;flex-direction:column"><div style="flex:1">One</div><div style="height:50%">Two</div></div></div></page>
+<page name="shape-around-25"><div><div style="display:grid;aspect-ratio:2"><div>One</div><div style="height:50%">Two</div></div></div></page>
+<page name="shape-around-26"><div><div style="aspect-ratio:2"><div>One</div><div style="height:50%">Two</div></div></div></page>
+<page name="shape-around-27"><div><div style="aspect-ratio:8"><div style="height:100px">One</div></div></div></page>
+<page name="shape-around-28"><div><div style="aspect-ratio:8;overflow:hidden"><div style="height:100px">One</div></div></div></page>
+<page name="shape-around-29"><div><div style="display:flex;aspect-ratio:8"><div style="height:100px">One</div></div></div></page>
+<page name="shape-around-30"><div><div style="position:absolute;aspect-ratio:2">One two</div></div></page>
+<page name="shape-around-31"><div><div style="position:absolute;aspect-ratio:2;left:0;right:0">One two</div></div></page>
+<page name="shape-around-32"><div><div style="position:absolute;aspect-ratio:2;height:40px">One two</div></div></page>
+<page name="shape-around-33"><div><div style="position:absolute;aspect-ratio:2;width:40px">One two</div></div></page>
+<page name="shape-around-34"><div><div style="height:100px;position:relative"><div style="position:absolute;aspect-ratio:2;top:0;bottom:0">One two</div></div></div></page>
+<page name="shape-around-35"><div><div style="height:100px;position:relative"><div style="position:absolute;aspect-ratio:2;top:0;bottom:0;left:0;right:0">One two</div></div></div></page>
+<page name="line-1"><div><div style="display:flex;align-items:flex-start"><div style="display:flex;flex-direction:column;gap:2%"><div>One</div><div style="height:64px"></div></div></div></div></page>
+<page name="line-2"><div><div style="display:grid"><div style="grid-column:span 2">One</div><div>Two</div><div>Two</div></div></div></page>
+<page name="line-3"><div><div style="display:grid;grid-template-columns:auto auto"><div style="grid-column:span 2">One</div><div>Two</div><div>Two</div></div></div></page>
+<page name="line-4"><div><div style="display:flex"><div style="display:grid;grid-template-columns:auto 1fr"><div style="grid-column:span 2">One line of many words</div><div>One</div><div>Two</div></div></div></div></page>
+<page name="line-5"><div><div style="display:grid;grid-template-columns:auto 1fr"><div style="grid-column:span 2">One line of many words</div><div>One</div><div>Two</div></div></div></page>
+<page name="line-6"><div><div style="display:grid;grid-template-columns:max-content auto"><div style="grid-column:1 / -1">One line of many words</div><div>One</div><div>Two</div></div></div></page>
+<page name="line-7"><div><div style="display:flex"><div style="flex-grow:0.5;min-width:60px"></div><div style="flex-grow:0.4"></div></div></div></page>
+<page name="line-8"><div><div style="display:flex;padding:8px"><div style="display:grid;grid-template-columns:auto 1fr"><div style="grid-column:1 / -1;width:320px;height:10px"></div></div></div></div></page>
+<page name="keyword-1"><div><div style="display:flex;flex-direction:column"><div style="width:fit-content">One line</div></div></div></page>
+<page name="keyword-2"><div><div style="display:flex;flex-direction:column"><div style="width:min-content;padding:4px">One line of words</div></div></div></page>
+<page name="keyword-3"><div><div style="display:flex"><div style="max-width:max-content;flex:1">One line</div><div style="flex:1">Two</div></div></div></page>
+<page name="keyword-4"><div><div style="display:flex"><div style="min-width:max-content;flex:1 1 0px">One line of many words</div><div style="flex:3">Two</div></div></div></page>
+<page name="keyword-5"><div><div style="width:fit-content"><div>One line of words</div><div style="width:50%">One line of words</div></div></div></page>
+<page name="keyword-6"><div><div style="width:fit-content;display:flex;gap:8px"><div style="flex:1 1 200px">One</div><div style="flex:0 0 80px">Two words</div></div></div></page>
+<page name="keyword-7"><div><div style="width:min-content;display:flex;flex-wrap:wrap"><div>One</div><div>incomprehensibilities</div></div></div></page>
+<page name="margin-1"><div><div style="display:flex;width:100px"><div style="width:150px;flex-shrink:0;margin:0 auto">One</div></div></div></page>
+<page name="margin-2"><div><div style="width:100px"><div style="width:150px;margin:0 auto">One</div></div></div></page>
+<page name="margin-3"><div><div style="display:grid;grid-template-columns:100px 1fr;place-items:end"><div style="width:150px;margin-right:auto">One</div><div style="margin-left:auto">Two</div></div></div></page>
+<page name="edge-1"><div><div style="display:flex"><div style="flex:0 1 100px;overflow:hidden;padding:0 20px"></div><div style="flex:1 0 100%">One</div></div></div></page>
+<page name="edge-2"><div><div style="display:grid"><div style="padding:8px;border:3px solid;height:8px"></div><div>One</div></div></div></page>
+<page name="edge-3"><div><div><div style="order:2">One</div><div style="order:1">Two</div></div></div></page>

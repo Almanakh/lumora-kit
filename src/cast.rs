@@ -41,7 +41,7 @@ use crate::scheme as look;
 use crate::theme::mix;
 
 mod sample;
-pub use sample::{SIZE as SAMPLE, Sample, Samples, Small, sample};
+pub use sample::{SIZE as SAMPLE, Sample, Samples, Small, plain, sample};
 
 /// A material as one sheet: what is painted, and how a panel cut from it looks.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -11,11 +11,12 @@
 //! ```
 //!
 //! A place is a [`scope`](super::scope()): its content is laid out and drawn with the dress. In a
-//! palette without dresses a place changes nothing. Places do not add up: a card in a display has
-//! the dress of the card. A menu opened from a place floats over the window: it has the colours of
-//! the panels.
+//! palette without dresses a place changes nothing, but for the chosen row of a list on the desk: its
+//! fill is made for a panel, and where the desk is nearly of that tone it takes another. Places do not
+//! add up: a card in a display has the dress of the card. A menu opened from a place floats over the
+//! window: it has the colours of the panels.
 
-use iced::Element;
+use iced::{Color, Element};
 
 use super::app::AppColors;
 use super::scope::{Scope, Vars, scope, scope_with};
@@ -48,7 +49,7 @@ pub struct Dress {
     /// The application's own variables.
     pub app: AppColors,
     /// The ground of empty room ([`super::Palette::empty`]).
-    pub empty: Option<iced::Color>,
+    pub empty: Option<Color>,
 }
 
 impl Dress {
@@ -133,7 +134,16 @@ fn dress(vars: &mut Vars, place: Place) {
         if places.grounded(place) {
             palette.materials.base = dress.tokens.panel;
         }
+    } else if place == Place::Desk {
+        let tokens = &mut palette.tokens;
+        tokens.selection = crate::state::chosen_on(tokens.activity, tokens.selection, tokens.text);
     }
+}
+
+/// The ink of plain words in `place`.
+pub(crate) fn text_in(place: Place) -> Color {
+    let places = super::with(|look| look.palette.places);
+    places.map_or_else(crate::theme::text, |places| places.of(place).tokens.text)
 }
 
 /// `content` lying in `place`.
@@ -171,4 +181,34 @@ pub fn lying<'a, M: 'a>(
 
 fn in_place<'a, M: 'a>(scope: Scope<'a, M>, place: Place) -> Element<'a, M> {
     scope.place(place, move |vars| dress(vars, place)).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ink::contrast;
+    use crate::scheme::{Options, Palette};
+    use crate::state::{CHOSEN_APART, over};
+
+    /// The fill of a chosen row in `place` of a plain `palette`.
+    fn chosen(palette: Palette, place: Place) -> Color {
+        let choice = Options::default();
+        let mut vars = Vars { palette, choice };
+        dress(&mut vars, place);
+        vars.palette.tokens.selection
+    }
+
+    #[test]
+    fn a_chosen_row_is_seen_on_the_desk() {
+        for mut palette in [Palette::dark(), Palette::light()] {
+            let desk = palette.tokens.activity;
+            palette.tokens.selection = desk;
+            let seen = over(chosen(palette, Place::Desk), desk);
+            assert!(contrast(seen, desk) >= CHOSEN_APART, "{seen:?} on {desk:?}");
+            // A panel's own stays, and so does one that is seen on the desk.
+            assert_eq!(chosen(palette, Place::Panel), desk);
+            palette.tokens.selection = palette.tokens.text;
+            assert_eq!(chosen(palette, Place::Desk), palette.tokens.text);
+        }
+    }
 }

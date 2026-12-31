@@ -18,6 +18,7 @@ pub struct List<Message> {
     width: f32,
     height: Option<f32>,
     typing: bool,
+    lit: Option<Option<usize>>,
 }
 
 /// The open list of a menu of `entries`, `width` wide, for a window that opens, places and closes it
@@ -30,6 +31,7 @@ pub fn list<Message>(entries: Vec<Entry<Message>>, width: f32) -> List<Message> 
         width,
         height: None,
         typing: false,
+        lit: None,
     }
 }
 
@@ -47,6 +49,13 @@ impl<Message> List<Message> {
         self.typing = typing;
         self
     }
+
+    /// The row that is lit and that the list goes to, counted after the search, in place of the
+    /// ticked one: keys walk a list whose ticks stand, or that has none.
+    pub(crate) fn lit(mut self, row: Option<usize>) -> Self {
+        self.lit = Some(row);
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<List<Message>> for Element<'a, Message> {
@@ -58,7 +67,7 @@ impl<'a, Message: Clone + 'a> From<List<Message>> for Element<'a, Message> {
             None => rows.min(entry::long_view_h()),
         };
         Element::new(Driven {
-            at: entry::checked_of(&list.entries),
+            at: (list.lit).unwrap_or_else(|| entry::checked_of(&list.entries)),
             long: rows > view,
             view,
             headed,
@@ -71,7 +80,7 @@ impl<'a, Message: Clone + 'a> From<List<Message>> for Element<'a, Message> {
 /// The box of the list and what it follows.
 struct Driven<'a, Message> {
     content: Element<'a, Message>,
-    /// The ticked row.
+    /// The ticked row, or the one the part lights.
     at: Option<usize>,
     /// The rows lie in a scroll.
     long: bool,

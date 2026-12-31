@@ -186,12 +186,14 @@ impl AppColors {
             let Some((token, color)) = self.entries[i] else {
                 continue;
             };
+            let contrast = look.choice.prefers.contrast;
             let (on, floor) = match token.ink {
                 Ink::Surface => continue,
                 Ink::Graphic { on } => (on, crate::ink::GRAPHIC_MIN),
                 Ink::Text { on } => (on, crate::ink::TEXT_MIN),
             };
             let grounds: Vec<Color> = on.iter().map(|ground| out.ground(*ground, look)).collect();
+            let floor = contrast.floor(floor);
             out.entries[i] = Some((token, crate::ink::fit(color, &grounds, floor)));
         }
         out

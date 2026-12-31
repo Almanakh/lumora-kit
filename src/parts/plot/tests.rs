@@ -11,6 +11,8 @@ enum Said {
     Picked,
     /// The hand is on this point, or off it.
     Hand(u8, bool),
+    Wheel(u8),
+    Twice(u8),
 }
 
 /// A screen whose picture is 200 × 100: the field is [`PAD`] on each side.
@@ -425,4 +427,417 @@ fn a_rounded_screen_keeps_to_its_corners() {
         }
     }
     testing::update(|choice| *choice = testing::Choice::default());
+}
+
+fn marked(n: u8, at: Point, mark: Mark) -> Handle<'static, Said> {
+    point(n, at)
+        .mark(mark)
+        .on_wheel(move |_| Said::Wheel(n))
+        .on_double(Said::Twice(n))
+}
+
+/// The wheel over a point is the point's, unless a key gives it to the parent; past the point it is nobody's.
+/// The second press of a double click is a word of its own and takes no hold.
+#[test]
+fn a_point_hears_the_wheel_and_a_double_click() {
+    let view = || one(marked(1, Point::new(0.5, 0.5), Mark::new(theme::accent())));
+    let (at, far) = (on_screen(0.5, 0.5), on_screen(0.7, 0.5));
+    let shift = touch::modifiers(at, keyboard::Modifiers::SHIFT);
+    let turned = |steps: &[touch::Step]| touch::run_taken(view(), ROOM, steps);
+    assert_eq!(
+        turned(&[touch::wheel(at, 1.0)]),
+        (vec![Said::Wheel(1)], vec![true])
+    );
+    assert_eq!(turned(&[touch::wheel(far, 1.0)]), (vec![], vec![false]));
+    assert_eq!(
+        turned(&[shift, touch::wheel(at, 1.0)]),
+        (vec![], vec![false, false])
+    );
+    let twice = [
+        touch::press(at),
+        touch::release(at),
+        touch::press(at),
+        touch::moved(far),
+        touch::release(far),
+    ];
+    assert_eq!(touch::run(view(), ROOM, &twice), [Said::Twice(1)]);
+}
+
+/// A square mark does not lie under a round one: it stands beside it, on the side it is on, and each is taken
+/// where it is drawn. Away from the round ones it stands in its own place; so does a round one always. On a
+/// screen narrower than a mark there is nowhere to stand, and that is no reason to fall.
+#[test]
+fn a_square_mark_stands_beside_a_round_one() {
+    let mark = || Mark::new(theme::accent());
+    let both = |x: f32| {
+        plot(theme::accent())
+            .handle(marked(0, Point::new(x, 0.5), mark().square()))
+            .handle(marked(1, Point::new(0.5, 0.5), mark().number("1")))
+    };
+    for (x, side) in [(0.47, -1.0), (0.53, 1.0), (0.5, -1.0)] {
+        let screen = both(x);
+        let [square, round] = [0, 1].map(|n| screen.dot(&screen.handles[n], ROOM));
+        assert_eq!(round, on_screen(0.5, 0.5));
+        assert!(
+            (square.distance(round) - APART).abs() < 1e-3,
+            "{x}: {square:?}"
+        );
+        assert_eq!((square.x - round.x).signum(), side, "{x}");
+        assert_eq!(screen.hit(ROOM, square), Some(0));
+        assert_eq!(screen.hit(ROOM, round), Some(1));
+    }
+    let away = both(0.2);
+    assert_eq!(away.dot(&away.handles[0], ROOM), on_screen(0.2, 0.5));
+    for width in [1.0, SQUARE, 3.0 * SQUARE] {
+        testing::pixels(both(0.47).into(), Size::new(width, 40.0), 1.0);
+    }
+}
+
+/// The chosen point lies over the others and is the one taken where two stand as near. That is only how they
+/// lie: the hand holds a point by its place among them, and choosing one under the hand moves none.
+#[test]
+fn the_chosen_mark_is_over_the_others() {
+    let mark = || Mark::new(theme::accent());
+    let place = Point::new(0.5, 0.5);
+    for (chosen, order) in [(0, [1, 2, 0]), (1, [0, 2, 1]), (2, [0, 1, 2])] {
+        let screen = (0..3).fold(plot(theme::accent()), |screen, n| {
+            screen.handle(marked(n, place, mark().chosen(n == chosen)))
+        });
+        assert_eq!(screen.over(), order);
+        assert_eq!(
+            screen.hit(ROOM, on_screen(0.5, 0.5)),
+            Some(usize::from(chosen))
+        );
+    }
+}
+
+/// The words of the scale are in the upper row, whole inside the screen, each before the next hairline; those
+/// with no room are not there at all.
+#[test]
+fn the_words_of_the_scale_are_whole_in_the_upper_row() {
+    let words = |room: Size| {
+        let screen: Plot<'static, Said> = plot(theme::accent())
+            .top("+18")
+            .tick(0.25, "100")
+            .tick(0.5, "1k")
+            .tick(0.95, "10k");
+        let ((), drawn) = crate::canvas::recording(|| {
+            testing::pixels(screen.wide().into(), room, 1.0);
+        });
+        (drawn.into_iter())
+            .filter_map(|drawn| match drawn.what {
+                crate::canvas::What::Label { words, cut, .. } => {
+                    let (place, canvas) = (drawn.place, drawn.canvas);
+                    assert!(!cut && place.is_within(&canvas), "{words}: {place:?}");
+                    assert!(place.y < SPACE_1, "{words}: {place:?}");
+                    Some(words)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        words(Size::new(400.0, 40.0)),
+        ["+18", "100", "1k"],
+        "10k has no room"
+    );
+    assert_eq!(words(Size::new(800.0, 40.0)), ["+18", "100", "1k", "10k"]);
+    assert_eq!(words(Size::new(60.0, 40.0)), ["1k"]);
+}
+
+/// The number reads over the colour of its mark and over the ground of a hollow one, in every theme; it is
+/// inside the circle with a point to spare (a figure is about 0.73 of its size high).
+#[test]
+fn the_number_of_a_mark_reads_and_fits() {
+    for theme in testing::Theme::EVERY {
+        testing::update(|choice| choice.theme = theme);
+        let inks = Inks::of(theme::accent());
+        for n in 0..8 {
+            let ink = seen(theme::series(n));
+            for (hollow, ground) in [(false, ink), (true, inks.ground)] {
+                let reads = ink::contrast(number_ink(ink, inks.ground, hollow), ground);
+                assert!(reads >= TEXT_MIN, "{theme:?} {n}, hollow {hollow}: {reads}");
+            }
+        }
+    }
+    testing::update(|choice| *choice = testing::Choice::default());
+    let face = Face::new(crate::standard::text(TEXT_XS), FontKind::Bold);
+    for number in ["1", "2", "3", "4", "8"] {
+        let wide = measure::measured(number, face);
+        let corner = (wide / 2.0).hypot(0.73 * face.size / 2.0);
+        assert!(corner <= MARK - 1.0, "{number}: {corner}");
+    }
+}
+
+/// The words that a picture drew on a screen of `room`, and where.
+fn words_of(screen: Plot<'static, Said>, room: Size) -> Vec<(String, Rectangle)> {
+    let ((), drawn) = crate::canvas::recording(|| {
+        testing::pixels(screen.into(), room, 1.0);
+    });
+    (drawn.into_iter())
+        .filter_map(|drawn| match drawn.what {
+            crate::canvas::What::Label { words, cut, .. } => {
+                let (place, canvas) = (drawn.place, drawn.canvas);
+                assert!(!cut && place.is_within(&canvas), "{words}: {place:?}");
+                Some((words, place))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The words of the levels stand in a column of their own: each at its height, whole inside the screen, and the
+/// picture ends before them. Those that would cover others are not there.
+#[test]
+fn no_line_enters_the_column_of_the_levels() {
+    let screen = || -> Plot<'static, Said> {
+        plot(theme::accent())
+            .level(1.0, "GR")
+            .level(0.5, "\u{2212}12")
+            .level(0.0, "In")
+    };
+    let size = Size::new(200.0, 100.0);
+    let area = screen().area(size);
+    let words = words_of(screen(), size);
+    let [(_, top), (_, middle), (_, low)] = &words[..] else {
+        panic!("{words:?}");
+    };
+    for place in [top, middle, low] {
+        assert!(place.x >= area.x + area.width, "{place:?} in {area:?}");
+    }
+    assert!((middle.center_y() - area.center_y()).abs() < 0.01);
+    assert!(top.y < middle.y && middle.y < low.y);
+    let near = words_of(screen().level(0.52, "over"), size);
+    assert_eq!(near.len(), 3, "{near:?}");
+    let plain: Plot<'static, Said> = plot(theme::accent()).rule(0.5);
+    assert_eq!(
+        plain.area(size).width,
+        size.width - 2.0 * PAD,
+        "no column without words"
+    );
+}
+
+/// The words of a guide are at its top on the side that has room, and the words of the scale give way to them.
+#[test]
+fn the_words_of_a_guide_come_before_the_scale() {
+    let words = |at: f32| {
+        let screen = plot(theme::accent())
+            .tick(0.0, "0")
+            .tick(0.5, "1 s")
+            .guide(at, "2.40 s");
+        words_of(screen, Size::new(200.0, 60.0))
+    };
+    let x = |at: f32| PAD + at * (200.0 - 2.0 * PAD);
+    let said = words(0.7);
+    let names: Vec<&str> = said.iter().map(|(words, _)| words.as_str()).collect();
+    assert_eq!(names, ["2.40 s", "0", "1 s"]);
+    assert!(said[0].1.x > x(0.7), "{said:?}");
+    let said = words(0.95);
+    assert!(said[0].1.x + said[0].1.width < x(0.95), "{said:?}");
+    let said = words(0.52);
+    assert_eq!(said.len(), 2, "«1 s» would lie under the guide: {said:?}");
+}
+
+/// With a row of their own the words are over all the lines, wherever those go.
+#[test]
+fn a_head_is_of_the_words_alone() {
+    let size = Size::new(200.0, 60.0);
+    let screen = || plot::<Said>(theme::accent()).head().top("Out");
+    let words = words_of(screen(), size);
+    let area = screen().area(size);
+    assert!(
+        words[0].1.y + words[0].1.height <= area.y + 0.01,
+        "{words:?}"
+    );
+    assert_eq!(area.y + area.height, size.height - PAD);
+}
+
+/// A dashed line is its line with gaps, and a dotted one has less ink still; neither has light.
+#[test]
+fn a_line_to_compare_with_is_broken() {
+    let along = || Line::new([(0.0, 0.5), (1.0, 0.5)].map(Point::from)).quiet();
+    let empty = || plot(theme::accent()).height(40.0);
+    let [solid, dashed, dotted] = [along(), along().dashed(), along().dotted()]
+        .map(|line| differ(empty(), empty().line(line)));
+    assert!(
+        solid > dashed && dashed > 0 && dotted > 0,
+        "{solid} {dashed} {dotted}"
+    );
+    let main = || Line::new([(0.0, 0.5), (1.0, 0.5)].map(Point::from)).dashed();
+    assert_eq!(
+        differ(empty().line(main()), empty().line(main()).lit(true)),
+        0
+    );
+}
+
+/// Stems stand on their base, up and down, and nothing joins them.
+#[test]
+fn stems_stand_on_their_base() {
+    let size = ROOM;
+    let points = [(0.25, 1.0), (0.75, 0.0)].map(Point::from);
+    let screen: Element<'static, Said> = (plot(theme::accent()))
+        .line(Line::new(points).stems(0.5))
+        .into();
+    let pixels = testing::pixels(screen, size, 1.0);
+    let ink = |at: Point| {
+        let n = (at.y as usize * size.width as usize + at.x as usize) * 4;
+        pixels[n..n + 4].to_vec()
+    };
+    let ground = ink(on_screen(0.5, 0.5));
+    for (x, there, not) in [(0.25, 0.8, 0.2), (0.75, 0.2, 0.8)] {
+        assert_ne!(ink(on_screen(x, there)), ground, "{x}");
+        assert_eq!(ink(on_screen(x, not)), ground, "{x}");
+    }
+}
+
+/// Whatever the lines and the width of the screen, a name is nearest to its own line, stands on no word and no
+/// guide, and the names come together or not at all.
+#[test]
+fn a_name_is_read_with_its_own_line() {
+    let falls = |to: f32| {
+        Line::new([(0.05, 1.0), (to.min(1.0), (1.0 - 1.0 / to).max(0.0))].map(Point::from))
+    };
+    let (mut both, mut none) = (0, 0);
+    for width in [150.0, 180.0, 220.0, 260.0, 320.0, 420.0] {
+        let size = Size::new(width, 112.0);
+        for (short, long) in [
+            (0.5, 0.7),
+            (0.25, 0.8),
+            (0.4, 0.5),
+            (0.2, 1.3),
+            (0.7, 0.3),
+            (0.06, 0.07),
+        ] {
+            let ends = [0.85, short, long];
+            let screen = |named: bool| {
+                let name = |line: Line, name| if named { line.named(name) } else { line };
+                plot::<Said>(theme::accent())
+                    .head()
+                    .guide(0.85, "2.40 s")
+                    .line(falls(ends[0]).fill(0.0))
+                    .line(name(falls(ends[1]).quiet().dashed(), "highs"))
+                    .line(name(falls(ends[2]).quiet().dotted(), "lows"))
+            };
+            let words = words_of(screen(true), size);
+            let case = format!("{width}: {short}, {long}: {words:?}");
+            let names = &words[1..];
+            assert_ne!(names.len(), 1, "{case}");
+            both += usize::from(names.len() == 2);
+            none += usize::from(names.is_empty());
+            let area = screen(false).area(size);
+            let way = |end: f32| names::dense(falls(end).points.iter().map(|at| placed(area, *at)));
+            let away = |end: f32, place: Rectangle| {
+                (way(end).iter())
+                    .map(|at| place.distance(*at))
+                    .fold(f32::INFINITY, f32::min)
+            };
+            for (name, place) in names {
+                let own = if name == "highs" { short } else { long };
+                for other in ends.into_iter().filter(|end| *end != own) {
+                    assert!(away(own, *place) < away(other, *place), "{case}: {name}");
+                }
+                assert!(!words[0].1.intersects(place), "{case}: {name}");
+            }
+            if let [(_, a), (_, b)] = names {
+                assert!(!a.intersects(b), "{case}");
+            }
+        }
+    }
+    assert!(both > 15, "the names are there where there is room: {both}");
+    assert!(none > 0, "and not where the lines are too short");
+}
+
+/// Switched off, a picture is itself nearer to its ground: every ink of it, and no light.
+#[test]
+fn a_picture_of_what_is_off_goes_toward_the_ground() {
+    for theme in testing::Theme::EVERY {
+        testing::update(|choice| choice.theme = theme);
+        let on = Inks::of(theme::accent());
+        let off = on.disabled(true);
+        assert_eq!(off.ground, on.ground);
+        for (on, off) in [
+            (on.line, off.line),
+            (on.words, off.words),
+            (on.quiet, off.quiet),
+            (on.dot, off.dot),
+        ] {
+            let [was, now] =
+                [on, off].map(|ink| ink::contrast(ink, Inks::of(theme::accent()).ground));
+            assert!(now < was && now > 1.0, "{theme:?}: {was} to {now}");
+        }
+    }
+    testing::update(|choice| *choice = testing::Choice::default());
+    let off = |lit| {
+        let line = Line::new([(0.0, 0.5), (1.0, 0.5)].map(Point::from));
+        plot(theme::accent())
+            .height(40.0)
+            .line(line)
+            .lit(lit)
+            .disabled(true)
+    };
+    assert_eq!(differ(off(false), off(true)), 0);
+}
+
+/// iced prepares the words of a ready drawing once and cuts them by the place they were seen in: a
+/// screen that was half in sight and then whole has all its words still.
+#[test]
+fn a_screen_that_comes_in_sight_has_its_words_on_wgpu() {
+    let _turn = testing::gpu_turn("wgpu");
+    let last = |heights: &[f32]| {
+        let mut film = testing::Film::new(TALL, 1.0).on("wgpu")?;
+        let mut frames = heights.iter().map(|height| {
+            let view: Element<'_, Said> = scrollable(worded()).height(*height).into();
+            film.frame(view, &[], iced::mouse::Cursor::Unavailable, true)
+                .1
+        });
+        frames.by_ref().last()
+    };
+    let Some(whole) = last(&[TALL.height]) else {
+        eprintln!("SKIPPED: no graphics card");
+        return;
+    };
+    assert!(last(&[40.0, TALL.height]).expect("wgpu") == whole);
+}
+
+const TALL: Size = Size::new(300.0, 120.0);
+
+fn worded() -> Plot<'static, Said> {
+    let screen = plot(theme::accent()).height(TALL.height);
+    screen
+        .level(0.2, "low")
+        .level(0.8, "high")
+        .guide(0.5, "mid")
+}
+
+/// The same without a graphics card: more in sight is a new drawing, and as much or less is not.
+#[test]
+fn more_in_sight_is_drawn_anew() {
+    let part = Screen {
+        plot: worded(),
+        spots: Vec::new(),
+    };
+    let (mut kept, state) = (Kept::default(), State::default());
+    let renderer = testing::renderer("tiny-skia").expect("tiny-skia without a window");
+    let made = [40.0, 40.0, 120.0, 60.0].map(|height| {
+        let seen = Rectangle::with_size(Size::new(TALL.width, height));
+        let made = std::cell::Cell::new(false);
+        let drawing = part.drawing(&state, Rectangle::with_size(TALL));
+        let (_, ready) = kept.ready(drawing, seen);
+        let _ = ready.draw(&renderer, TALL, |_| made.set(true));
+        made.get()
+    });
+    assert_eq!(made, [true, false, true, false]);
+}
+
+/// A screen that moves with its panel is not drawn anew: as much of it is in sight as before.
+#[test]
+fn a_screen_that_moves_is_as_much_in_sight() {
+    let window = Rectangle::with_size(Size::new(1920.0, 1080.0));
+    let at = |y: f32| in_sight(Rectangle::new(Point::new(0.3, y), TALL), window);
+    let whole = Rectangle::with_size(TALL);
+    for step in 0..800 {
+        assert_eq!(at(step as f32 * 1.07), whole);
+    }
+    assert!(at(-20.0).is_within(&whole) && !whole.is_within(&at(-20.0)));
+    assert_eq!(at(-200.0), Rectangle::default());
 }

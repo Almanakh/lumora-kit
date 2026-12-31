@@ -233,6 +233,45 @@ fn a_row_on_down_says_the_press_at_once_and_the_drag_past_a_few_points() {
     assert_eq!(run(&[2.0, 6.0, 40.0]), [Said::Press, Said::Drag]);
 }
 
+/// The release that ends a drag is heard by the place under the mouse, as a `drop`; the release of a
+/// press that went nowhere is the row's.
+#[test]
+fn a_drag_is_dropped_on_the_place_under_the_mouse() {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Said {
+        Press,
+        Drag,
+        Drop,
+    }
+    let said = |to: iced::Point| {
+        let row = row_of(iced::widget::text("a"))
+            .on_press(Said::Press)
+            .on_down(Some(Said::Drag));
+        let place = iced::widget::mouse_area(iced::widget::space().width(200).height(200))
+            .on_release(Said::Drop);
+        let view = iced::widget::column![iced::widget::container(row).width(200).height(40), place];
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (200.0, 240.0), view);
+        let mouse = |event| [iced::Event::Mouse(event)];
+        let from = iced::Point::new(20.0, 10.0);
+        ui.point_at(from);
+        let _ = ui.simulate(mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Left,
+        )));
+        ui.point_at(to);
+        let _ = ui.simulate(mouse(iced::mouse::Event::CursorMoved { position: to }));
+        let _ = ui.simulate(mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        )));
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    assert_eq!(
+        said(iced::Point::new(20.0, 120.0)),
+        [Said::Press, Said::Drag, Said::Drop]
+    );
+    assert_eq!(said(iced::Point::new(21.0, 10.0)), [Said::Press]);
+}
+
 /// The ghost of a drag stands right of and below the mouse: the pointer and what is above it stay
 /// in sight.
 #[test]

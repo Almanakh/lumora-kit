@@ -11,7 +11,7 @@
 //! | Web | Kit |
 //! |---|---|
 //! | `<details>` menu / `role="menu"` opened by a click | [`dropdown`] |
-//! | `contextmenu` event | [`context_entries`] |
+//! | `contextmenu` event | [`context_entries`], [`context_later`] |
 //! | `role="menuitem"` / `menuitemcheckbox` | [`Entry::item`] / [`Entry::check`] |
 //! | `role="separator"` | [`Entry::Rule`] |
 //! | `role="group"` with a label | [`Entry::group`] |
@@ -88,5 +88,18 @@ pub fn context_entries<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     entries: Vec<Entry<Message>>,
 ) -> ContextMenu<'a, Message> {
-    ContextMenu::of(content, false, move || (entries, None))
+    context_later(content, move || entries)
 }
+
+/// [`context_entries`] whose entries `make` gives when the menu opens, as a listener of
+/// `contextmenu` does: a closed one costs its place only. For a menu at every row of a list, and for
+/// one that is long.
+pub fn context_later<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    make: impl FnOnce() -> Vec<Entry<Message>> + 'a,
+) -> ContextMenu<'a, Message> {
+    ContextMenu::of(content, false, move || (make(), None))
+}
+
+/// The way to the entries of a menu that a part opens over itself.
+pub(crate) type Later<'a, Message> = Box<dyn FnOnce() -> Vec<Entry<Message>> + 'a>;

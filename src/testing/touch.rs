@@ -45,15 +45,51 @@ pub fn wheel(at: Point, lines: f32) -> Step {
 
 /// Esc is pressed with the cursor at `at`; `repeat`: it is held and comes again.
 pub fn escape(at: Point, repeat: bool) -> Step {
-    use iced::keyboard::{self, Key, key};
-    let named = Key::Named(key::Named::Escape);
+    named(at, iced::keyboard::key::Named::Escape, repeat)
+}
+
+/// The key `named` is pressed with the cursor at `at`.
+pub fn key(at: Point, named: iced::keyboard::key::Named) -> Step {
+    self::named(at, named, false)
+}
+
+/// The letter `letter` is typed with the cursor at `at`.
+pub fn typed(at: Point, letter: &str) -> Step {
+    use iced::keyboard::{Key, Modifiers};
+    let key = Key::Character(letter.into());
+    pressed(at, key, Some(letter), Modifiers::empty(), false)
+}
+
+/// The key `named` is pressed with `modifiers` held and the cursor at `at`.
+pub fn key_with(
+    at: Point,
+    named: iced::keyboard::key::Named,
+    modifiers: iced::keyboard::Modifiers,
+) -> Step {
+    let key = iced::keyboard::Key::Named(named);
+    pressed(at, key, None, modifiers, false)
+}
+
+fn named(at: Point, named: iced::keyboard::key::Named, repeat: bool) -> Step {
+    let key = iced::keyboard::Key::Named(named);
+    pressed(at, key, None, iced::keyboard::Modifiers::empty(), repeat)
+}
+
+fn pressed(
+    at: Point,
+    key: iced::keyboard::Key,
+    text: Option<&str>,
+    modifiers: iced::keyboard::Modifiers,
+    repeat: bool,
+) -> Step {
+    use iced::keyboard::{self, key};
     let event = keyboard::Event::KeyPressed {
-        key: named.clone(),
-        modified_key: named,
-        physical_key: key::Physical::Code(key::Code::Escape),
+        key: key.clone(),
+        modified_key: key,
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
         location: keyboard::Location::Standard,
-        modifiers: keyboard::Modifiers::empty(),
-        text: None,
+        modifiers,
+        text: text.map(Into::into),
         repeat,
     };
     (Event::Keyboard(event), at)
@@ -119,6 +155,61 @@ pub fn run_taken<M>(view: Element<'static, M>, room: Size, steps: &[Step]) -> (V
     );
     motion::freeze(None);
     (messages, taken)
+}
+
+/// Runs `steps` in a window of an application with the state `state`: after each, `update` takes the
+/// messages and the view is built anew, as iced does; a frame is drawn between. Answers all the
+/// messages.
+pub fn live<S, M>(
+    state: &mut S,
+    view: impl Fn(&S) -> Element<'static, M>,
+    update: impl Fn(&mut S, &M),
+    room: Size,
+    steps: &[Step],
+) -> Vec<M> {
+    let steps: Vec<Timed> = steps
+        .iter()
+        .map(|step| (std::time::Duration::ZERO, step.clone()))
+        .collect();
+    live_timed(state, view, update, room, &steps)
+}
+
+/// [`live`] with a wait before each step.
+pub fn live_timed<S, M>(
+    state: &mut S,
+    view: impl Fn(&S) -> Element<'static, M>,
+    update: impl Fn(&mut S, &M),
+    room: Size,
+    steps: &[Timed],
+) -> Vec<M> {
+    let mut renderer = super::renderer("tiny-skia").expect("tiny-skia");
+    motion::freeze_now();
+    let mut cache = Cache::default();
+    let mut all = Vec::new();
+    // The window is drawn once before the first step.
+    let first = (std::time::Duration::ZERO, moved(Point::new(-1.0, -1.0)));
+    for (wait, (event, at)) in std::iter::once(&first).chain(steps) {
+        motion::advance(*wait);
+        let redraw = Event::Window(window::Event::RedrawRequested(motion::now()));
+        for event in [event.clone(), redraw] {
+            let mut ui = UserInterface::build(view(state), room, cache, &mut renderer);
+            let mut messages = Vec::new();
+            let _ = ui.update(
+                &[event],
+                mouse::Cursor::Available(*at),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in &messages {
+                update(state, message);
+            }
+            all.extend(messages);
+        }
+    }
+    motion::freeze(None);
+    all
 }
 
 /// One action after a wait: the window clock moves on by the duration, then the event comes.

@@ -155,10 +155,19 @@ impl Slide {
     /// [`Slide::follow`] of something small, whose edge goes `way` points: it takes less time for it, and
     /// does not creep.
     pub fn follow_over(&mut self, open: bool, pace: Pace, way: f32) {
+        if self.open != open && !unfold::by_hand() {
+            *self = Self::still(open);
+            return;
+        }
+        self.go(open, pace, way);
+    }
+
+    /// The same for what answers the mouse alone, with nothing pressed.
+    pub(crate) fn go(&mut self, open: bool, pace: Pace, way: f32) {
         if self.open == open {
             return;
         }
-        if !motion::enabled() || !unfold::by_hand() {
+        if !motion::enabled() {
             *self = Self::still(open);
             return;
         }

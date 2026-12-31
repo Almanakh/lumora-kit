@@ -1,0 +1,139 @@
+# What `effects.cjs` measures in Chromium: a kind, two spaces, the rule. The tests of `gradient`, `blend`,
+# `filter` and `keyframes` have the same rules in the words of the kit.
+gradient  linear-gradient(red, blue)
+gradient  linear-gradient(to right, red, lime, blue)
+gradient  linear-gradient(to top right, red, white, blue)
+gradient  linear-gradient(to bottom left, red, white 30%, blue)
+gradient  linear-gradient(30deg, red, white, blue)
+gradient  linear-gradient(200deg, red 10%, white 40% 60%, blue 90%)
+gradient  linear-gradient(90deg, red 10px, lime 20px 30px, blue)
+gradient  linear-gradient(90deg, red, 25%, blue)
+gradient  linear-gradient(90deg, red, 80%, blue)
+gradient  linear-gradient(90deg, red 0 25%, gold 25% 50%, teal 50%)
+gradient  linear-gradient(90deg, red 60%, lime 30%, blue)
+gradient  linear-gradient(90deg, red, white, black, lime, blue)
+gradient  linear-gradient(90deg, red -50%, blue 150%)
+gradient  linear-gradient(90deg, red, transparent)
+gradient  linear-gradient(90deg, rgba(255, 0, 0, 0.2), rgba(0, 0, 255, 0.9))
+gradient  linear-gradient(90deg in oklab, red, blue)
+gradient  linear-gradient(90deg in oklch, red, blue)
+gradient  linear-gradient(90deg in oklch longer hue, red, blue)
+gradient  linear-gradient(90deg in oklch increasing hue, red, blue)
+gradient  linear-gradient(90deg in oklch decreasing hue, red, blue)
+gradient  linear-gradient(90deg in oklch, gold, blue)
+gradient  linear-gradient(90deg in srgb-linear, red, lime)
+gradient  linear-gradient(90deg in hsl, red, blue)
+gradient  linear-gradient(90deg in hsl longer hue, gold, teal)
+gradient  linear-gradient(90deg in oklab, red, transparent)
+gradient  repeating-linear-gradient(90deg, red, blue 20px)
+gradient  repeating-linear-gradient(45deg, red 0 6px, white 6px 14px)
+gradient  repeating-linear-gradient(90deg, red 30%, blue 60%)
+gradient  radial-gradient(red, blue)
+gradient  radial-gradient(circle, red, blue)
+gradient  radial-gradient(closest-side, red, white, blue)
+gradient  radial-gradient(circle closest-side at 30% 40%, red, white, blue)
+gradient  radial-gradient(closest-corner at 30% 40%, red, white, blue)
+gradient  radial-gradient(circle closest-corner at 30% 40%, red, white, blue)
+gradient  radial-gradient(farthest-side at 30% 40%, red, white, blue)
+gradient  radial-gradient(circle farthest-side at 30% 40%, red, white, blue)
+gradient  radial-gradient(farthest-corner at 30% 40%, red, white, blue)
+gradient  radial-gradient(circle farthest-corner at 80% 90%, red, white, blue)
+gradient  radial-gradient(circle farthest-side at 120% 50%, red, white, blue)
+gradient  radial-gradient(circle closest-side at 120% 50%, red, white, blue)
+gradient  radial-gradient(circle 15px, red, blue)
+gradient  radial-gradient(20px 10px at 50% 50%, red, blue)
+gradient  radial-gradient(25% 50% at 50% 50%, red, blue)
+gradient  radial-gradient(circle 0px, red, blue)
+gradient  radial-gradient(circle 20px, red 5px, white 10px, blue)
+gradient  radial-gradient(circle 20px, rgba(255, 0, 0, 0.8), transparent)
+gradient  repeating-radial-gradient(circle, red, blue 10px)
+gradient  repeating-radial-gradient(20px 10px, red, white 50%, blue)
+gradient  conic-gradient(red, blue)
+gradient  conic-gradient(red, lime, blue, red)
+gradient  conic-gradient(from 90deg, red, blue)
+gradient  conic-gradient(from 45deg at 30% 40%, red, white, blue)
+gradient  conic-gradient(red 0 25%, gold 0 60%, teal 0)
+gradient  conic-gradient(red 90deg, blue 270deg)
+gradient  conic-gradient(in oklch longer hue, red, red)
+gradient  repeating-conic-gradient(red 0 15deg, white 15deg 30deg)
+gradient  repeating-conic-gradient(from 10deg, red, blue 25%)
+mix  in srgb, red 30%, blue
+mix  in srgb, red 50%, rgba(0, 0, 255, 0.4)
+mix  in srgb-linear, red, lime
+mix  in oklab, gold, teal
+mix  in oklab, red 80%, transparent
+mix  in oklch, gold, teal
+mix  in oklch, red 20%, blue
+mix  in oklch longer hue, red 20%, blue
+mix  in oklch increasing hue, gold 40%, teal
+mix  in oklch decreasing hue, gold 40%, teal
+mix  in oklch, white, blue
+mix  in hsl, gold, teal
+mix  in hsl longer hue, gold 25%, teal
+mix  in hsl, white 40%, red
+blend  normal
+blend  multiply
+blend  screen
+blend  overlay
+blend  darken
+blend  lighten
+blend  color-dodge
+blend  color-burn
+blend  hard-light
+blend  soft-light
+blend  difference
+blend  exclusion
+blend  hue
+blend  saturation
+blend  color
+blend  luminosity
+blend  plus-lighter
+filter  brightness(0.5)
+filter  brightness(1.7)
+filter  contrast(0.4)
+filter  contrast(1.8)
+filter  grayscale(1)
+filter  grayscale(0.4)
+filter  sepia(1)
+filter  sepia(0.6)
+filter  saturate(0.3)
+filter  saturate(2.5)
+filter  hue-rotate(90deg)
+filter  hue-rotate(-140deg)
+filter  invert(1)
+filter  invert(0.3)
+filter  opacity(0.4)
+filter  sepia(1) hue-rotate(60deg) contrast(1.4)
+filter  contrast(1.4) hue-rotate(60deg) sepia(1)
+filter  blur(1px)
+filter  blur(3px)
+filter  blur(2px) brightness(0.6)
+filter  drop-shadow(4px 3px 0 black)
+filter  drop-shadow(-3px 5px 2px rgba(0, 0, 0, 0.6))
+filter  drop-shadow(3px 0 0 red) drop-shadow(0 4px 0 blue)
+filter  opacity(0.5) drop-shadow(4px 3px 1px navy)
+animation  from { width: 0 } to { width: 100px } | 1000ms linear
+animation  from { width: 0 } to { width: 100px } | 1000ms
+animation  from { width: 0 } to { width: 100px } | 1000ms ease-in-out
+animation  from { width: 0 } to { width: 100px } | 1000ms cubic-bezier(0.3, 1.6, 0.5, 1)
+animation  from { width: 0 } to { width: 100px } | 1000ms linear(0, 0.2, 0.9 40%, 1)
+animation  from { width: 0 } to { width: 100px } | 1000ms steps(4)
+animation  from { width: 0 } to { width: 100px } | 1000ms steps(4, start) 225ms both
+animation  from { width: 0 } to { width: 100px } | 1000ms steps(4, start) 225ms reverse both
+animation  from { width: 0 } to { width: 100px } | 1000ms steps(4, jump-none)
+animation  from { width: 0 } to { width: 100px } | 1000ms steps(4, jump-both)
+animation  50% { width: 100px } | 1000ms linear
+animation  20% { width: 60px } 40% { width: 100px; animation-timing-function: steps(2) } | 1000ms linear
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 1000ms ease 300ms
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 1000ms ease 300ms forwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 1000ms ease 300ms backwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 1000ms ease -300ms both
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 600ms ease reverse both
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 400ms ease 3 alternate both
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 400ms ease 2 alternate forwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 400ms ease 2 alternate-reverse forwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 400ms ease 2.5 forwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 400ms ease 0 forwards
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 300ms linear infinite
+animation  from { width: 0 } 30% { width: 80px } to { width: 100px } | 300ms linear infinite alternate
+animation  from { width: 0 } to { width: 100px } | 0ms linear both

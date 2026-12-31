@@ -179,6 +179,52 @@ fn a_closed_menu_builds_no_rows() {
     assert_eq!(built(), before + 1, "the open menu is built once");
 }
 
+/// The entries of a menu of the right button are asked for when it opens, not in every frame: the
+/// menu itself, that of a sound's head and that of a device.
+#[test]
+fn the_entries_of_a_menu_are_made_when_it_opens() {
+    use crate::parts::{device, sound_head};
+    use std::cell::Cell;
+    thread_local! {
+        static MADE: Cell<usize> = const { Cell::new(0) };
+    }
+    fn entries() -> Vec<Entry<usize>> {
+        MADE.set(MADE.get() + 1);
+        items(3)
+    }
+    fn check(name: &str, view: impl Fn() -> Element<'static, usize>) {
+        let at = Point::new(120.0, 20.0);
+        let first = Point::new(
+            at.x + 20.0,
+            at.y + super::entry::BOX_PAD[0] + item_h() / 2.0,
+        );
+        MADE.set(0);
+        let _ = run(view(), ROOM, &[moved(at), press(at), release(at)]);
+        assert_eq!(MADE.get(), 0, "{name}: closed");
+        let steps = [
+            moved(at),
+            press_right(at),
+            moved(first),
+            press(first),
+            release(first),
+        ];
+        assert_eq!(run(view(), ROOM, &steps), [0], "{name}");
+        assert_eq!(MADE.get(), 1, "{name}: open");
+    }
+    check("menu", || {
+        let place = container("Kick").width(Length::Fill).height(48.0);
+        super::context_later(place, entries).into()
+    });
+    check("head", || {
+        sound_head::named("Kick").menu_later(entries).into()
+    });
+    check("device", || {
+        device::device("Synth", device::Level::Shut)
+            .menu_later(entries)
+            .into()
+    });
+}
+
 /// A list of five hundred items builds the rows near the seen ones and no more, wherever it is
 /// scrolled; the row under the mouse is the one that is taken.
 #[test]
@@ -822,6 +868,7 @@ fn a_menu_field_s_words_stand_on_the_labels_line() {
 #[test]
 fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
     use crate::scheme::{Dress, Palette, Place, Places, on, scope};
+    use crate::testing::Theme;
 
     let dress = |palette: Palette| Dress {
         tokens: palette.tokens,
@@ -829,7 +876,7 @@ fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
         app: palette.app,
         empty: palette.empty,
     };
-    let (light, dark) = (dress(Palette::light()), dress(Palette::dark()));
+    let (light, dark) = (dress(Theme::Light.palette()), dress(Theme::Dark.palette()));
     let places: &'static Places = Box::leak(Box::new(Places {
         panel: light,
         desk: light,
@@ -850,7 +897,7 @@ fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
             .vars(move |vars| {
                 vars.palette = Palette {
                     places: Some(places),
-                    ..Palette::light()
+                    ..Theme::Light.palette()
                 };
             })
             .into();

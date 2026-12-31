@@ -112,8 +112,6 @@ pub(crate) fn forget() {
 /// Real width of `line` in `face` — from the text layout, with the window's own font (a per-letter
 /// estimate took the worst case and cut names that fit).
 pub fn measured(line: &str, face: Face) -> f32 {
-    use iced::advanced::text::{self as core_text, Paragraph as _};
-    type Paragraph = <iced::Renderer as core_text::Renderer>::Paragraph;
     let font = face.kind.font();
     let face_key = (face.size.to_bits(), font);
     let known = WIDTHS.with(|widths| {
@@ -125,18 +123,7 @@ pub fn measured(line: &str, face: Face) -> f32 {
     if let Some(width) = known {
         return width;
     }
-    let width = Paragraph::with_text(core_text::Text {
-        content: line,
-        bounds: iced::Size::INFINITE,
-        size: iced::Pixels(face.size),
-        line_height: crate::standard::line_height(face.size),
-        font,
-        align_x: core_text::Alignment::Default,
-        align_y: iced::alignment::Vertical::Top,
-        shaping: text::Shaping::default(),
-        wrapping: text::Wrapping::None,
-    })
-    .min_width();
+    let width = laid_out(line, font, face.size);
     WIDTHS.with(|widths| {
         let mut widths = widths.borrow_mut();
         if widths
@@ -153,6 +140,28 @@ pub fn measured(line: &str, face: Face) -> f32 {
             .insert(line.to_owned(), width);
     });
     width
+}
+
+/// The width of `line` in this very `font`, laid out anew: for a role of the look that has no
+/// [`FontKind`], as the value beside a control.
+#[doc(hidden)] // Lumora's tests; no semver promise.
+pub fn laid_out(line: &str, font: iced::Font, size: f32) -> f32 {
+    use iced::advanced::text::{self as core_text, Paragraph as _};
+    type Paragraph = <iced::Renderer as core_text::Renderer>::Paragraph;
+    #[cfg(any(test, feature = "testing"))]
+    crate::testing::fonts::measured_in(font);
+    Paragraph::with_text(core_text::Text {
+        content: line,
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(size),
+        line_height: crate::standard::line_height(size),
+        font,
+        align_x: core_text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::default(),
+        wrapping: text::Wrapping::None,
+    })
+    .min_width()
 }
 
 /// Whether `line` fits in `room`, by measurement.
@@ -181,13 +190,10 @@ mod tests {
             };
             Look::build(palette, Options::default())
         };
-        scheme::set(look(iced::Font::DEFAULT));
+        let ours = crate::testing::Theme::Dark.palette().fonts;
+        scheme::set(look(ours.body));
         let first = measured(line, face);
-        let bold = iced::Font {
-            weight: iced::font::Weight::Bold,
-            ..iced::Font::DEFAULT
-        };
-        scheme::set(look(bold));
+        scheme::set(look(ours.body_strong));
         let other = measured(line, face);
         assert!((first - other).abs() > 1.0, "{first} vs {other}");
     }

@@ -115,22 +115,23 @@ impl<'a, M: Clone + 'a> From<Lamp<'a, M>> for Element<'a, M> {
         .width(SIZE)
         .height(SIZE);
         let enabled = lamp.on_press.is_some() && lamp.status != Some(Status::Disabled);
-        let place: Element<'a, M> = match lamp.on_press.filter(|_| enabled) {
+        let on_press = lamp.on_press.filter(|_| enabled);
+        let place: Element<'a, M> = match on_press.clone() {
             Some(message) => mouse_area(container(dot).center(HIT))
                 .on_press(message)
                 .interaction(mouse::Interaction::Pointer)
                 .into(),
             None => container(dot).center(HIT).into(),
         };
-        let mut place = super::hover::area(place)
-            .radius(crate::scheme::with(|look| look.shape.key))
-            .disabled(!enabled);
+        let corner = crate::scheme::with(|look| look.shape.key);
+        let mut place = super::hover::area(place).radius(corner).disabled(!enabled);
         if let Some(status) = lamp.status {
             place = place.status(status);
         }
         let meaning = Meaning::new(Role::Toggle, lamp.name)
             .pressed(switched)
             .disabled(!enabled);
+        let place = crate::focus::quiet(place, on_press, corner, iced::Padding::ZERO);
         let place = meaning::meant(place, meaning);
         if !enabled {
             return place;

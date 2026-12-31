@@ -14,30 +14,46 @@
 //! - The point is a circle in the colour of the text, larger under the mouse; while it is held its name and
 //!   value stand beside it ([`number`](super::number)), unless a knob near it says the same
 //!   ([`wordless`](Handle::wordless)). A hold ends as every other one ([`crate::hand`]).
+//! - Where the points are several things of one picture, each is a [`Mark`]: a colour and a number of its
+//!   own.
+//! - **Words of the scale lie in the upper row**, inside the screen: [`tick`](Plot::tick), [`top`](Plot::top).
+//!   Below they would meet what goes down to the edge. Where the lines go up to the edge as well, the row is
+//!   its own: [`head`](Plot::head).
+//! - Words of the heights lie in a column of their own at the right ([`level`](Plot::level)): no line runs
+//!   over them.
+//! - One place that the picture is about, with its value over it, is a [`guide`](Plot::guide). A line that is
+//!   not the first one may be [`named`](Line::named): the name stands beside it, where it is read with no
+//!   other.
 
 use std::cell::RefCell;
 
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::mouse::{Click, click};
 use iced::advanced::renderer::{self, Renderer as _};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, overlay};
+use iced::alignment::Vertical;
 use iced::widget::canvas::{self, Frame, LineCap, LineJoin, Path, Stroke};
 use iced::widget::space;
 use iced::{
     Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, keyboard, mouse,
 };
 
+use crate::canvas::{DASH_SCALE, Label};
 use crate::hand::{End, Hand, Words};
-use crate::ink::GRAPHIC_MIN;
+use crate::ink::{self, GRAPHIC_MIN, TEXT_MIN};
 use crate::light::trace;
 use crate::meaning::{Meaning, Role, meant};
+use crate::measure::{self, Face, FontKind};
 use crate::parts::menu::{self, Entry};
 use crate::parts::surface::screen_radius;
 use crate::scheme::{self as look, Place};
-use crate::standard::scale::{SPACE_1_5, SPACE_2};
+use crate::standard::scale::{SPACE_0_5, SPACE_1, SPACE_1_5, SPACE_2, TEXT_XS};
 use crate::state::{self, Shows, Spot};
 use crate::{motion, theme};
+
+mod names;
 
 /// The picture keeps this far from the edges of the screen: a point at its very edge is whole.
 const PAD: f32 = SPACE_1_5;
@@ -52,8 +68,15 @@ const SAME: f32 = 1.0;
 const CHOOSES: f32 = 2.0;
 /// How near the mouse takes a point.
 const HIT: f32 = SPACE_2 + 1.0;
-/// The square a point answers in.
-const CATCH: f32 = 2.0 * HIT;
+/// Radius of a round [`Mark`], half the side of a square one, and how near the mouse takes either.
+const MARK: f32 = 7.0;
+const SQUARE: f32 = 4.0;
+const MARK_HIT: f32 = MARK + SPACE_1;
+/// Radius of the ring around the chosen mark: a ring of the ground parts them.
+const CHOSEN: f32 = MARK + 1.5 * RING;
+/// How close the middles of a square mark and a round one may stand: the ring around either does not lie on
+/// the other, and choosing one moves neither.
+const APART: f32 = MARK + CHOSEN + RING / 2.0;
 /// Width of a line, of a pale one behind it, of a quiet one.
 const LINE: f32 = 1.6;
 const PALE: f32 = 1.0;
@@ -67,6 +90,11 @@ const SHADE: f32 = 0.13;
 /// What is still to come is this much of the colour.
 const AHEAD: f32 = 0.55;
 const PALE_INK: f32 = 0.35;
+/// Width of a stem, and of one that is not of the main line.
+const STEM: f32 = 3.0;
+const THIN_STEM: f32 = 1.0;
+/// The dots of a [`dotted`](Line::dotted) line: they are not taken for the short dash.
+const DOTS: [f32; 2] = [1.0, 2.5];
 
 /// How a line is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +105,14 @@ enum Kind {
     Shade,
 }
 
+/// What a line is made of: `border-style` of CSS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Style {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
 /// A line of a [`plot`]; built by chaining.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
@@ -84,6 +120,10 @@ pub struct Line {
     kind: Kind,
     base: Option<f32>,
     running: Option<f32>,
+    ink: Option<Color>,
+    style: Style,
+    stems: Option<f32>,
+    name: String,
 }
 
 impl Line {
@@ -96,6 +136,19 @@ impl Line {
             kind: Kind::Main,
             base: None,
             running: None,
+            ink: None,
+            style: Style::Solid,
+            stems: None,
+            name: String::new(),
+        }
+    }
+
+    /// A colour of its own, not the picture's: the line of one of the things on it.
+    #[must_use]
+    pub fn ink(self, ink: Color) -> Self {
+        Self {
+            ink: Some(ink),
+            ..self
         }
     }
 
@@ -126,11 +179,51 @@ impl Line {
         }
     }
 
-    /// No line, only its [`fill`](Self::fill), grey: what the main line has lost.
+    /// No line, only its [`fill`](Self::fill), grey: what the main line has lost. With an
+    /// [`ink`](Self::ink) of its own it is a part of what the main line says.
     #[must_use]
     pub fn shade(self) -> Self {
         Self {
             kind: Kind::Shade,
+            ..self
+        }
+    }
+
+    /// Dashed: not what is, but what it is compared with — how it was before, a threshold.
+    #[must_use]
+    pub fn dashed(self) -> Self {
+        Self {
+            style: Style::Dashed,
+            ..self
+        }
+    }
+
+    /// Of dots: a second line to compare with, told from the [`dashed`](Self::dashed) one.
+    #[must_use]
+    pub fn dotted(self) -> Self {
+        Self {
+            style: Style::Dotted,
+            ..self
+        }
+    }
+
+    /// Each point is a stem of its own that stands on the height `base`, and nothing joins them: things that
+    /// happen one by one. They may go up and down from it.
+    #[must_use]
+    pub fn stems(self, base: f32) -> Self {
+        Self {
+            stems: Some(base),
+            ..self
+        }
+    }
+
+    /// The name of the line, beside it. Where there is no room for it, it stands on the line itself, in a gap
+    /// of it. It is nearer to its own line than to any other. One name alone would be read as the name of
+    /// both lines: all the names of a picture have room, or none is drawn.
+    #[must_use]
+    pub fn named(self, name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
             ..self
         }
     }
@@ -178,8 +271,76 @@ struct Turns {
     reach: f32,
 }
 
+/// How a point looks that is one of several things on a picture: a circle in a colour of its own with a number
+/// in it. Built by chaining.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    colour: Color,
+    number: String,
+    square: bool,
+    hollow: bool,
+    chosen: bool,
+}
+
+impl Mark {
+    /// A circle in `colour`.
+    #[must_use]
+    pub fn new(colour: Color) -> Self {
+        Self {
+            colour,
+            number: String::new(),
+            square: false,
+            hollow: false,
+            chosen: false,
+        }
+    }
+
+    /// The number in it, a figure or a letter.
+    #[must_use]
+    pub fn number(self, number: impl Into<String>) -> Self {
+        Self {
+            number: number.into(),
+            ..self
+        }
+    }
+
+    /// A small square with no number, for what stands at an end of the scale. Where it would cover a round
+    /// one it stands beside it, on the side it is on, so both are seen and both can be taken.
+    #[must_use]
+    pub fn square(self) -> Self {
+        Self {
+            square: true,
+            ..self
+        }
+    }
+
+    /// Only its outline: the thing is there and is off.
+    #[must_use]
+    pub fn hollow(self, hollow: bool) -> Self {
+        Self { hollow, ..self }
+    }
+
+    /// A ring around it: the one that is shown in full elsewhere. It lies over the other points.
+    #[must_use]
+    pub fn chosen(self, chosen: bool) -> Self {
+        Self { chosen, ..self }
+    }
+
+    /// How far it goes from its middle.
+    fn out(&self) -> f32 {
+        if self.chosen {
+            CHOSEN + RING / 2.0
+        } else if self.square {
+            SQUARE + RING
+        } else {
+            MARK + RING
+        }
+    }
+}
+
 type Change<'a, M> = Box<dyn Fn(f32, f32) -> M + 'a>;
 type Hold<'a, M> = Box<dyn Fn(bool) -> M + 'a>;
+type Turn<'a, M> = Box<dyn Fn(mouse::ScrollDelta) -> M + 'a>;
 
 /// A point of a [`plot`] that is dragged; built by chaining. Without [`on_change`](Self::on_change) it only
 /// shows.
@@ -193,7 +354,10 @@ pub struct Handle<'a, M> {
     on_release: Option<M>,
     on_cancel: Option<M>,
     on_hold: Option<Hold<'a, M>>,
+    on_wheel: Option<Turn<'a, M>>,
+    on_double: Option<M>,
     menu: Vec<Entry<M>>,
+    mark: Option<Mark>,
     held: bool,
     wordless: bool,
 }
@@ -211,7 +375,10 @@ impl<'a, M> Handle<'a, M> {
             on_release: None,
             on_cancel: None,
             on_hold: None,
+            on_wheel: None,
+            on_double: None,
             menu: Vec::new(),
+            mark: None,
             held: false,
             wordless: false,
         }
@@ -278,6 +445,34 @@ impl<'a, M> Handle<'a, M> {
         }
     }
 
+    /// The wheel over the point turns something it does not show by its place. Shift and Ctrl leave the wheel
+    /// to the parent, and so does a list that is being scrolled ([`crate::wheel`]).
+    #[must_use]
+    pub fn on_wheel(self, turn: impl Fn(mouse::ScrollDelta) -> M + 'a) -> Self {
+        Self {
+            on_wheel: Some(Box::new(turn)),
+            ..self
+        }
+    }
+
+    /// A double click on the point; the second press does not take hold of it.
+    #[must_use]
+    pub fn on_double(self, message: M) -> Self {
+        Self {
+            on_double: Some(message),
+            ..self
+        }
+    }
+
+    /// It is drawn as this mark, not as a point in the colour of the text.
+    #[must_use]
+    pub fn mark(self, mark: Mark) -> Self {
+        Self {
+            mark: Some(mark),
+            ..self
+        }
+    }
+
     /// No words beside it while it is held: a knob near it says the same. The name is still its own for
     /// tests and screen readers.
     #[must_use]
@@ -307,6 +502,15 @@ impl<'a, M> Handle<'a, M> {
         let of = |turns: Option<Turns>| turns.map_or(0.0, |turns| turns.value);
         (of(self.across), of(self.up))
     }
+
+    /// How near the mouse takes it.
+    fn hit(&self) -> f32 {
+        if self.mark.is_some() { MARK_HIT } else { HIT }
+    }
+
+    fn is_square(&self) -> bool {
+        self.mark.as_ref().is_some_and(|mark| mark.square)
+    }
 }
 
 /// A screen with lines and points; built by chaining and turned into an element with `into()`.
@@ -315,11 +519,16 @@ pub struct Plot<'a, M> {
     height: Length,
     lines: Vec<Line>,
     handles: Vec<Handle<'a, M>>,
-    rule: Option<f32>,
-    ticks: Vec<f32>,
+    rules: Vec<f32>,
+    levels: Vec<(f32, String)>,
+    ticks: Vec<(f32, String)>,
+    guides: Vec<(f32, String)>,
+    top: String,
     now: Option<f32>,
     lit: bool,
     wide: bool,
+    head: bool,
+    disabled: bool,
     rounded: bool,
 }
 
@@ -331,11 +540,16 @@ pub fn plot<'a, M>(colour: Color) -> Plot<'a, M> {
         height: Length::Fill,
         lines: Vec::new(),
         handles: Vec::new(),
-        rule: None,
+        rules: Vec::new(),
+        levels: Vec::new(),
         ticks: Vec::new(),
+        guides: Vec::new(),
+        top: String::new(),
         now: None,
         lit: false,
         wide: false,
+        head: false,
+        disabled: false,
         rounded: false,
     }
 }
@@ -359,27 +573,60 @@ impl<'a, M> Plot<'a, M> {
 
     /// One more point, over those before it. Of several in one place a hand takes one that turns something its
     /// way: to the left the first of them, to any other side the last — along a line those are the ones that
-    /// can go there.
+    /// can go there. The hand knows the point it holds by its place among them: keep their order from one view
+    /// to the next, whatever is chosen.
     #[must_use]
     pub fn handle(mut self, handle: Handle<'a, M>) -> Self {
         self.handles.push(handle);
         self
     }
 
-    /// A hairline across the screen at the height `y`: the zero of the lines.
+    /// One more hairline across the screen, at the height `y`: the zero of the lines, a step of the scale.
     #[must_use]
-    pub fn rule(self, y: f32) -> Self {
-        Self {
-            rule: Some(y),
-            ..self
-        }
+    pub fn rule(mut self, y: f32) -> Self {
+        self.rules.push(y);
+        self
+    }
+
+    /// One more hairline across, with `words` at its right end («−12», «In»). The words of all the levels
+    /// stand in a column that the lines do not enter; the ones that would cover those before them are not
+    /// drawn.
+    #[must_use]
+    pub fn level(mut self, y: f32, words: impl Into<String>) -> Self {
+        self.levels.push((y, words.into()));
+        self
     }
 
     /// Upright hairlines at these places.
     #[must_use]
     pub fn ticks(self, ticks: impl IntoIterator<Item = f32>) -> Self {
         Self {
-            ticks: ticks.into_iter().collect(),
+            ticks: (ticks.into_iter()).map(|x| (x, String::new())).collect(),
+            ..self
+        }
+    }
+
+    /// One more upright hairline, with `words` at its top («100», «1k»). Words that have no room before the
+    /// next one are not drawn.
+    #[must_use]
+    pub fn tick(mut self, x: f32, words: impl Into<String>) -> Self {
+        self.ticks.push((x, words.into()));
+        self
+    }
+
+    /// A dashed line down the picture at `x`, with `words` at its top that come before those of the scale:
+    /// where a thing ends, a threshold.
+    #[must_use]
+    pub fn guide(mut self, x: f32, words: impl Into<String>) -> Self {
+        self.guides.push((x, words.into()));
+        self
+    }
+
+    /// Words in the upper left corner: what the top of the picture is («+18»).
+    #[must_use]
+    pub fn top(self, words: impl Into<String>) -> Self {
+        Self {
+            top: words.into(),
             ..self
         }
     }
@@ -400,10 +647,23 @@ impl<'a, M> Plot<'a, M> {
         Self { lit, ..self }
     }
 
+    /// What the picture is about is switched off (`disabled`): all of it goes toward the ground, as the knobs
+    /// beside it do, and has no light. Its points are still taken by the hand they were given.
+    #[must_use]
+    pub fn disabled(self, disabled: bool) -> Self {
+        Self { disabled, ..self }
+    }
+
     /// The lines go from edge to edge and stand on the lower one: a part of a longer scale.
     #[must_use]
     pub fn wide(self) -> Self {
         Self { wide: true, ..self }
+    }
+
+    /// The upper row is of the words alone: the picture begins under it. For lines that go up to the edge.
+    #[must_use]
+    pub fn head(self) -> Self {
+        Self { head: true, ..self }
     }
 
     /// The screen lies on a plate by itself, not inside a card: its corners are those of a card beside it
@@ -436,25 +696,68 @@ impl<'a, M> Plot<'a, M> {
     fn area(&self, size: Size) -> Rectangle {
         let pad = self.pad();
         let side = if self.wide && !self.rounded { 0.0 } else { pad };
-        let width = (size.width - 2.0 * side).max(1.0);
-        let height = (size.height - pad - side).max(1.0);
-        Rectangle::new(Point::new(side, pad), Size::new(width, height))
+        let top = if self.head {
+            pad.max(SPACE_0_5 + line_height(words_face()))
+        } else {
+            pad
+        };
+        let width = (size.width - side - side.max(self.column())).max(1.0);
+        let height = (size.height - top - side).max(1.0);
+        Rectangle::new(Point::new(side, top), Size::new(width, height))
     }
 
-    /// Where a point stands on a screen of `size`: whole inside it.
-    fn dot(&self, handle: &Handle<'a, M>, size: Size) -> Point {
+    /// Width of the column of the words at the right; 0 without them.
+    fn column(&self) -> f32 {
+        let face = words_face();
+        let words = (self.levels.iter()).filter(|(_, words)| !words.is_empty());
+        words
+            .map(|(_, words)| measure::measured(words, face) + 2.0 * SPACE_1)
+            .fold(0.0, f32::max)
+    }
+
+    /// Where the place of a point is on a screen of `size`: the point is whole inside it.
+    fn own_dot(&self, handle: &Handle<'a, M>, size: Size) -> Point {
         let at = placed(self.area(size), handle.at);
-        let pad = self.pad();
-        let whole = |at: f32, long: f32| at.min(long - pad).max(pad);
-        Point::new(whole(at.x, size.width), whole(at.y, size.height))
+        let pad = handle.mark.as_ref().map_or(self.pad(), Mark::out);
+        Point::new(whole(at.x, size.width, pad), whole(at.y, size.height, pad))
     }
 
-    /// The point the mouse takes at `at`: the nearest, and the later of two as near.
+    /// Where a point stands on a screen of `size`: in its place, or beside a round mark it would cover
+    /// ([`Mark::square`]).
+    fn dot(&self, handle: &Handle<'a, M>, size: Size) -> Point {
+        let own = self.own_dot(handle, size);
+        if !handle.is_square() {
+            return own;
+        }
+        let round = (self.handles.iter())
+            .filter(|other| other.mark.is_some() && !other.is_square())
+            .map(|other| self.own_dot(other, size))
+            .filter(|other| other.distance(own) < APART)
+            .min_by(|a, b| a.distance(own).total_cmp(&b.distance(own)));
+        let Some(other) = round else {
+            return own;
+        };
+        let aside = (APART * APART - (own.y - other.y).powi(2)).max(0.0).sqrt();
+        let x = other.x + aside.copysign(own.x - other.x - f32::EPSILON);
+        Point::new(whole(x, size.width, SQUARE), own.y)
+    }
+
+    /// The points from the lowest to the upper one: as they were given, the chosen one over them.
+    fn over(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.handles.len()).collect();
+        order.sort_by_key(|n| {
+            let mark = self.handles[*n].mark.as_ref();
+            mark.is_some_and(|mark| mark.chosen)
+        });
+        order
+    }
+
+    /// The point the mouse takes at `at`: the nearest, and the upper of two as near.
     fn hit(&self, size: Size, at: Point) -> Option<usize> {
-        (self.handles.iter().enumerate())
-            .map(|(n, handle)| (n, self.dot(handle, size).distance(at)))
-            .filter(|(_, away)| *away <= HIT)
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        (self.over().into_iter().rev())
+            .map(|n| (n, self.dot(&self.handles[n], size).distance(at)))
+            .filter(|(n, away)| *away <= self.handles[*n].hit())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n)
     }
 
@@ -490,6 +793,26 @@ impl<'a, M> Plot<'a, M> {
     }
 }
 
+/// The face of the words of a picture.
+fn words_face() -> Face {
+    Face::new(crate::standard::text(TEXT_XS), FontKind::Regular)
+}
+
+fn line_height(face: Face) -> f32 {
+    face.size * crate::standard::leading(face.size)
+}
+
+/// `at` on a side `long`, no nearer than `pad` to its ends; on a side shorter than that, at its start.
+fn whole(at: f32, long: f32, pad: f32) -> f32 {
+    at.min(long - pad).max(pad)
+}
+
+/// The square around `at`, `half` of its side to each way.
+fn around(at: Point, half: f32) -> Rectangle {
+    let side = 2.0 * half;
+    Rectangle::new(at - Vector::new(half, half), Size::new(side, side))
+}
+
 /// The place `at` of the picture lying in `area`.
 fn placed(area: Rectangle, at: Point) -> Point {
     Point::new(
@@ -503,7 +826,8 @@ impl<'a, M: Clone + 'a> From<Plot<'a, M>> for Element<'a, M> {
         // A menu and a name have a place of their own over each point.
         let spots = (plot.handles.iter_mut())
             .map(|handle| {
-                let room = space().width(CATCH).height(CATCH);
+                let side = 2.0 * handle.hit();
+                let room = space().width(side).height(side);
                 let entries = std::mem::take(&mut handle.menu);
                 let room: Element<'a, M> = if entries.is_empty() {
                     room.into()
@@ -538,6 +862,7 @@ struct State {
     modifiers: keyboard::Modifiers,
     /// The point the mouse was over in the last frame.
     hovered: Option<usize>,
+    click: Option<Click>,
     kept: RefCell<Kept>,
 }
 
@@ -555,6 +880,40 @@ impl State {
 struct Kept {
     of: Option<Drawing>,
     ready: canvas::Cache,
+    /// The part of the screen that was in sight in the last frame, from its corner.
+    seen: Rectangle,
+}
+
+impl Kept {
+    /// The drawing that is ready for `drawing` with `seen` of it in sight.
+    ///
+    /// iced on a graphics card prepares the words of a ready drawing once, cut by the place they were
+    /// first seen in. A place that has grown since, a panel that opens, would show them cut for good:
+    /// so more in sight is a new drawing.
+    fn ready(&mut self, drawing: Drawing, seen: Rectangle) -> (&Drawing, &canvas::Cache) {
+        let grown = !seen.is_within(&self.seen);
+        self.seen = seen;
+        if grown || self.of.as_ref() != Some(&drawing) {
+            // A new one and never the old one over: a part may be drawn twice in a frame.
+            self.ready = canvas::Cache::new();
+        }
+        (self.of.insert(drawing), &self.ready)
+    }
+}
+
+/// What of `bounds` is in sight, from its own corner: a screen that only moves has as much in sight as
+/// before. To a quarter of a point, for a place far from the start of the window is not exact.
+fn in_sight(bounds: Rectangle, viewport: Rectangle) -> Rectangle {
+    let Some(seen) = bounds.intersection(&viewport) else {
+        return Rectangle::default();
+    };
+    let near = |at: f32| (at * 4.0).round() / 4.0;
+    Rectangle {
+        x: near(seen.x - bounds.x),
+        y: near(seen.y - bounds.y),
+        width: near(seen.width),
+        height: near(seen.height),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -562,17 +921,25 @@ struct Drawing {
     area: Rectangle,
     radius: f32,
     lines: Vec<Line>,
-    /// Where each point stands and whether it is larger.
-    dots: Vec<(Point, bool)>,
-    rule: Option<f32>,
-    ticks: Vec<f32>,
+    /// Where each point stands, whether it is larger, and its own look.
+    dots: Vec<(Point, bool, Option<Mark>)>,
+    rules: Vec<f32>,
+    levels: Vec<(f32, String)>,
+    /// Width of the column of the words at the right.
+    column: f32,
+    ticks: Vec<(f32, String)>,
+    guides: Vec<(f32, String)>,
+    top: String,
     now: Option<f32>,
     inks: Inks,
+    disabled: bool,
     /// Where the canvas starts on the screen: its fraction of a pixel moves the hairlines.
     canvas: Point,
     scale: f32,
     lit: bool,
     glow: u16,
+    /// The words drawn while a test records them are drawn anew.
+    epoch: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -581,6 +948,7 @@ struct Inks {
     grid: Color,
     line: Color,
     quiet: Color,
+    words: Color,
     dot: Color,
     position: Color,
 }
@@ -588,17 +956,43 @@ struct Inks {
 impl Inks {
     fn of(colour: Color) -> Self {
         look::with(|look| {
-            let ink = |want| state::ink(look, Spot::Workspace, Shows::Still, want, GRAPHIC_MIN);
+            let fit = |want, floor| state::ink(look, Spot::Workspace, Shows::Still, want, floor);
+            let ink = |want| fit(want, GRAPHIC_MIN);
             Self {
                 ground: look.colors.workspace,
                 grid: theme::tk(|t| t.grid_faint),
                 line: ink(colour),
                 quiet: ink(theme::text_faint()),
+                words: fit(theme::text_faint(), TEXT_MIN),
                 dot: look.materials.t1,
                 position: look.materials.position,
             }
         })
     }
+}
+
+impl Inks {
+    /// The inks of a picture of what is switched off.
+    fn disabled(self, disabled: bool) -> Self {
+        if !disabled {
+            return self;
+        }
+        let off = |ink| state::disabled(ink, self.ground);
+        Self {
+            ground: self.ground,
+            grid: off(self.grid),
+            line: off(self.line),
+            quiet: off(self.quiet),
+            words: off(self.words),
+            dot: off(self.dot),
+            position: off(self.position),
+        }
+    }
+}
+
+/// `want` as the line of a thing on a picture.
+fn seen(want: Color) -> Color {
+    look::with(|look| state::ink(look, Spot::Workspace, Shows::Still, want, GRAPHIC_MIN))
 }
 
 /// How much of a line across a screen its round corners take from each end: the line is `at` along a side
@@ -638,43 +1032,225 @@ impl Drawing {
         } else {
             frame.fill_rectangle(Point::ORIGIN, size, inks.ground);
         }
-        if let Some(y) = self.rule {
-            let y = placed(self.area, Point::new(0.0, y)).y;
+        for y in (self.rules.iter()).chain(self.levels.iter().map(|(y, _)| y)) {
+            let y = placed(self.area, Point::new(0.0, *y)).y;
             let from = into_corner(self.radius, y, size.height);
-            crate::canvas::hline(frame, from, size.width - 2.0 * from, y, inks.grid);
+            let end = size.width - from.max(self.column);
+            crate::canvas::hline(frame, from, end - from, y, inks.grid);
         }
-        for tick in &self.ticks {
+        for (tick, _) in &self.ticks {
             let x = placed(self.area, Point::new(*tick, 0.0)).x;
             let from = into_corner(self.radius, x, size.width);
             crate::canvas::vline(frame, x, from, size.height - 2.0 * from, inks.grid);
         }
-        for line in &self.lines {
-            self.line(frame, line);
+        let said = self.said(size);
+        for (words, place, ink) in &said {
+            Label::new(words, place.position(), words_face(), *ink)
+                .align(iced::widget::text::Alignment::Left, Vertical::Top)
+                .draw(frame);
+        }
+        for (x, _) in &self.guides {
+            let x = placed(self.area, Point::new(*x, 0.0)).x;
+            let from = into_corner(self.radius, x, size.width);
+            let line = [Point::new(x, from), Point::new(x, size.height - from)];
+            frame.stroke(
+                &path(line.map(|at| self.on_pixels(at))),
+                crate::canvas::dashed(inks.quiet, PALE, &DASH_SCALE),
+            );
+        }
+        let names = self.names(size, &said);
+        for (line, name) in self.lines.iter().zip(&names) {
+            self.line(frame, line, *name);
+        }
+        for (line, name) in self.lines.iter().zip(&names) {
+            if let Some(name) = name {
+                Label::new(&line.name, name.position(), words_face(), inks.words)
+                    .align(iced::widget::text::Alignment::Left, Vertical::Top)
+                    .draw(frame);
+            }
         }
         if let Some(x) = self.now {
             let x = placed(self.area, Point::new(x, 0.0)).x;
             let from = into_corner(self.radius, x, size.width);
             crate::light::play_line_as(frame, x, from, size.height - 2.0 * from, false);
         }
-        for (at, large) in &self.dots {
-            let r = if *large { DOT + GROWS } else { DOT };
+        for (at, large, mark) in &self.dots {
+            let grown = if *large { GROWS } else { 0.0 };
+            if let Some(mark) = mark {
+                self.mark(frame, *at, grown, mark);
+                continue;
+            }
+            let r = DOT + grown;
             frame.fill(&Path::circle(*at, r + RING), inks.ground);
             frame.fill(&Path::circle(*at, r), inks.dot);
         }
     }
 
-    fn line(&self, frame: &mut Frame, line: &Line) {
+    /// `want` as the line of a thing on this picture.
+    fn own(&self, want: Color) -> Color {
+        let ink = seen(want);
+        if self.disabled {
+            state::disabled(ink, self.inks.ground)
+        } else {
+            ink
+        }
+    }
+
+    /// The middle of an upright line a pixel thick at `at`, on the pixels of the screen.
+    fn on_pixels(&self, at: Point) -> Point {
+        Point::new(crate::canvas::vline_box(at.x, 0.0, 1.0).center_x(), at.y)
+    }
+
+    /// The words of the picture and where they stand: the column at the right, then the upper row — first those
+    /// of the guides, then the ones of the scale that have room beside them. The lines go over them.
+    fn said(&self, size: Size) -> Vec<(&str, Rectangle, Color)> {
+        let face = words_face();
+        let high = line_height(face);
+        let sized = |x: f32, y: f32, words: &str| {
+            let wide = measure::measured(words, face);
+            Rectangle::new(Point::new(x, y), Size::new(wide, high))
+        };
+        let free = |said: &[(&str, Rectangle, Color)], place: &Rectangle| {
+            !said.iter().any(|(_, other, _)| other.intersects(place))
+        };
+        let mut said: Vec<(&str, Rectangle, Color)> = Vec::new();
+        for (y, words) in self.levels.iter().filter(|(_, words)| !words.is_empty()) {
+            let y = placed(self.area, Point::new(0.0, *y)).y - high / 2.0;
+            let y = y.min(size.height - high - SPACE_0_5).max(SPACE_0_5);
+            let place = sized(size.width - self.column + SPACE_1, y, words);
+            if free(&said, &place) {
+                said.push((words, place, self.inks.words));
+            }
+        }
+        let end = size.width - self.column;
+        let x_of = |x: f32| placed(self.area, Point::new(x, 0.0)).x;
+        for (x, words) in self.guides.iter().filter(|(_, words)| !words.is_empty()) {
+            let after = sized(x_of(*x) + SPACE_1, SPACE_0_5, words);
+            let before = Rectangle {
+                x: x_of(*x) - SPACE_1 - after.width,
+                ..after
+            };
+            let place = [after, before]
+                .into_iter()
+                .find(|place| place.x >= 0.0 && place.x + place.width <= end && free(&said, place));
+            said.extend(place.map(|place| (words.as_str(), place, self.inks.dot)));
+        }
+        let mut row: Vec<(f32, &str)> = (self.ticks.iter())
+            .map(|(x, words)| (x_of(*x), words.as_str()))
+            .collect();
+        row.push((into_corner(self.radius, SPACE_0_5, size.height), &self.top));
+        row.retain(|(_, words)| !words.is_empty());
+        row.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (n, (x, words)) in row.iter().enumerate() {
+            let end = row.get(n + 1).map_or(end, |next| next.0);
+            let place = sized(x + SPACE_1, SPACE_0_5, words);
+            let crossed = (self.guides.iter()).any(|(x, _)| {
+                let x = x_of(*x);
+                x > place.x - SPACE_0_5 && x < place.x + place.width + SPACE_0_5
+            });
+            if measure::fits(words, end - place.x, face) && !crossed && free(&said, &place) {
+                said.push((words, place, self.inks.words));
+            }
+        }
+        said
+    }
+
+    /// Where the name of each line stands, beside the words `said` ([`names::seats`]).
+    fn names(&self, size: Size, said: &[(&str, Rectangle, Color)]) -> Vec<Option<Rectangle>> {
+        if self.lines.iter().all(|line| line.name.is_empty()) {
+            return vec![None; self.lines.len()];
+        }
+        let face = words_face();
+        let mut taken: Vec<Rectangle> = said.iter().map(|(_, place, _)| *place).collect();
+        taken.extend(self.guides.iter().map(|(x, _)| {
+            let x = placed(self.area, Point::new(*x, 0.0)).x;
+            Rectangle::new(
+                Point::new(x - SPACE_0_5, 0.0),
+                Size::new(SPACE_1, size.height),
+            )
+        }));
+        taken.extend(self.lines.iter().filter_map(|line| self.of_stems(line)));
+        let drawn = |line: &Line| line.stems.is_none() && line.kind != Kind::Shade;
+        let lines: Vec<names::Named> = (self.lines.iter())
+            .map(|line| names::Named {
+                line: if drawn(line) {
+                    names::dense(line.points.iter().map(|at| placed(self.area, *at)))
+                } else {
+                    Vec::new()
+                },
+                name: (!line.name.is_empty())
+                    .then(|| Size::new(measure::measured(&line.name, face), line_height(face))),
+            })
+            .collect();
+        names::seats(&lines, &taken, self.area)
+    }
+
+    /// The room all the stems of a line take together.
+    fn of_stems(&self, line: &Line) -> Option<Rectangle> {
+        let base = line.stems?;
+        let ends = (line.points.iter()).flat_map(|at| [*at, Point::new(at.x, base)]);
+        ends.map(|at| around(placed(self.area, at), SPACE_0_5))
+            .reduce(|all, one| all.union(&one))
+    }
+
+    /// The mark at `at`, `grown` larger: its middle is on the pixels of the screen, so its edges are even.
+    fn mark(&self, frame: &mut Frame, at: Point, grown: f32, mark: &Mark) {
         let inks = self.inks;
+        let half = grown + if mark.square { SQUARE } else { MARK };
+        let on_pixels = crate::standard::snap_canvas(around(at, half));
+        let at = on_pixels.center();
+        let shape = |half: f32| {
+            if mark.square {
+                let place = around(at, half);
+                Path::rectangle(place.position(), place.size())
+            } else {
+                Path::circle(at, half)
+            }
+        };
+        let half = on_pixels.width / 2.0;
+        if mark.chosen {
+            frame.fill(&Path::circle(at, CHOSEN + grown), inks.ground);
+            let ring = pen(inks.dot, RING);
+            frame.stroke(&Path::circle(at, CHOSEN + grown), ring);
+        } else {
+            frame.fill(&shape(half + RING), inks.ground);
+        }
+        let ink = self.own(mark.colour);
+        frame.fill(&shape(half), ink);
+        if mark.hollow {
+            frame.fill(&shape(half - RING), inks.ground);
+        }
+        if !mark.square && !mark.number.is_empty() {
+            let face = Face::new(crate::standard::text(TEXT_XS), FontKind::Bold);
+            Label::new(
+                &mark.number,
+                at,
+                face,
+                number_ink(ink, inks.ground, mark.hollow),
+            )
+            .align(iced::widget::text::Alignment::Center, Vertical::Center)
+            .draw(frame);
+        }
+    }
+
+    /// One line; `name` is where its name stands: a line that goes through it has a gap there.
+    fn line(&self, frame: &mut Frame, line: &Line, name: Option<Rectangle>) {
+        let inks = self.inks;
+        let own = line.ink.map(|ink| self.own(ink));
+        let main_ink = own.unwrap_or(inks.line);
         let (ink, width, fill) = match line.kind {
-            Kind::Main => (inks.line, LINE, motion::fade(inks.line, FILL)),
+            Kind::Main => (main_ink, LINE, motion::fade(main_ink, FILL)),
             Kind::Pale => {
-                let ink = motion::fade(inks.line, PALE_INK);
-                (ink, PALE, motion::fade(inks.line, PALE_FILL))
+                let ink = motion::fade(main_ink, PALE_INK);
+                (ink, PALE, motion::fade(main_ink, PALE_FILL))
             }
             Kind::Quiet => (inks.quiet, PALE, motion::fade(inks.quiet, PALE_FILL)),
-            Kind::Shade => (inks.quiet, 0.0, motion::fade(inks.dot, SHADE)),
+            Kind::Shade => {
+                let fill = own.map_or(motion::fade(inks.dot, SHADE), |ink| motion::fade(ink, FILL));
+                (inks.quiet, 0.0, fill)
+            }
         };
-        let been_fill = motion::fade(inks.line, BEEN);
+        let been_fill = motion::fade(main_ink, BEEN);
         // What has been and what is still to come differ on the line itself only under the position line.
         let main = line.kind == Kind::Main;
         let here = self.now.or(line.running).filter(|_| main);
@@ -698,6 +1274,22 @@ impl Drawing {
         if line.kind == Kind::Shade {
             return;
         }
+        if let Some(base) = line.stems {
+            self.stems(frame, line, base, ink);
+            return;
+        }
+        if let Some(dash) = match line.style {
+            Style::Solid => None,
+            Style::Dashed => Some(&DASH_SCALE),
+            Style::Dotted => Some(&DOTS),
+        } {
+            let points = line.points.iter().map(|at| placed(self.area, *at));
+            let pen = crate::canvas::dashed(ink, width, dash);
+            for run in names::broken(points, name) {
+                frame.stroke(&path(run), pen);
+            }
+            return;
+        }
         let drawn = |points: &[Point]| path(points.iter().map(|at| placed(self.area, *at)));
         if self.now.is_some() && main {
             if ahead.len() > 1 {
@@ -706,7 +1298,10 @@ impl Drawing {
             self.stroke(frame, &drawn(&been), ink, width, main);
         } else {
             let whole = main && line.running.is_none();
-            self.stroke(frame, &drawn(&line.points), ink, width, whole);
+            let points = line.points.iter().map(|at| placed(self.area, *at));
+            for run in names::broken(points, name) {
+                self.stroke(frame, &path(run), ink, width, whole);
+            }
         }
         if let Some(x) = line.running.filter(|_| main)
             && let Some(y) = line.at(x)
@@ -719,12 +1314,48 @@ impl Drawing {
         }
     }
 
+    /// The points of `line` as stems on the height `base`, their edges on the pixels of the screen. Two in one
+    /// place, up and down, are one stem.
+    fn stems(&self, frame: &mut Frame, line: &Line, base: f32, ink: Color) {
+        let main = line.kind == Kind::Main;
+        let wide = if main { STEM } else { THIN_STEM };
+        let mut stems: Vec<(Point, Point)> = Vec::new();
+        for at in &line.points {
+            let foot = placed(self.area, Point::new(at.x, base));
+            let end = placed(self.area, *at);
+            let (top, low) = (end.y.min(foot.y), end.y.max(foot.y));
+            match stems.last_mut().filter(|(last, _)| last.x == end.x) {
+                Some((from, to)) => (from.y, to.y) = (from.y.min(top), to.y.max(low)),
+                None => stems.push((Point::new(end.x, top), Point::new(end.x, low))),
+            }
+        }
+        for (top, low) in stems {
+            if main && self.lit {
+                trace::under_line(frame, &path([top, low]), ink);
+            }
+            let stem = crate::standard::snap_canvas(Rectangle::new(
+                Point::new(top.x - wide / 2.0, top.y),
+                Size::new(wide, low.y - top.y),
+            ));
+            frame.fill_rectangle(stem.position(), stem.size(), ink);
+        }
+    }
+
     /// `line`, with its light under it where it has one.
     fn stroke(&self, frame: &mut Frame, line: &Path, ink: Color, width: f32, lit: bool) {
         if lit && self.lit {
             trace::under_line(frame, line, ink);
         }
         frame.stroke(line, pen(ink, width));
+    }
+}
+
+/// The number in a mark in `ink`: over the colour, or over the ground in a hollow one.
+fn number_ink(ink: Color, ground: Color, hollow: bool) -> Color {
+    if hollow {
+        ink::fit_near(ink, &[ground], TEXT_MIN)
+    } else {
+        ink::fit_near(ground, &[ink], TEXT_MIN)
     }
 }
 
@@ -754,17 +1385,27 @@ impl<M: Clone> Screen<'_, M> {
             area: self.plot.area(size),
             radius: self.plot.radius(),
             lines: self.plot.lines.clone(),
-            dots: (self.plot.handles.iter().enumerate())
-                .map(|(n, handle)| (self.plot.dot(handle, size), large == Some(n) || handle.held))
+            dots: (self.plot.over().into_iter())
+                .map(|n| {
+                    let handle = &self.plot.handles[n];
+                    let large = large == Some(n) || handle.held;
+                    (self.plot.dot(handle, size), large, handle.mark.clone())
+                })
                 .collect(),
-            rule: self.plot.rule,
+            rules: self.plot.rules.clone(),
+            levels: self.plot.levels.clone(),
+            column: self.plot.column(),
             ticks: self.plot.ticks.clone(),
+            guides: self.plot.guides.clone(),
+            top: self.plot.top.clone(),
             now: self.plot.now,
-            inks: Inks::of(self.plot.colour),
+            inks: Inks::of(self.plot.colour).disabled(self.plot.disabled),
+            disabled: self.plot.disabled,
             canvas: crate::standard::canvas_origin(),
             scale: crate::standard::scale(),
-            lit: self.plot.lit,
+            lit: self.plot.lit && !self.plot.disabled,
             glow: look::with(|look| look.choice.glow),
+            epoch: crate::canvas::epoch(),
         }
     }
 }
@@ -797,12 +1438,12 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
         limits: &layout::Limits,
     ) -> layout::Node {
         let size = limits.resolve(Length::Fill, self.plot.height, Size::ZERO);
-        let limits = layout::Limits::new(Size::ZERO, Size::new(CATCH, CATCH));
         let spots = (self.spots.iter_mut().zip(&mut tree.children))
             .zip(&self.plot.handles)
             .map(|((spot, tree), handle)| {
-                let at = self.plot.dot(handle, size) - Vector::new(HIT, HIT);
-                (spot.as_widget_mut().layout(tree, renderer, &limits)).move_to(at)
+                let place = around(self.plot.dot(handle, size), handle.hit());
+                let limits = layout::Limits::new(Size::ZERO, place.size());
+                (spot.as_widget_mut().layout(tree, renderer, &limits)).move_to(place.position())
             })
             .collect();
         layout::Node::with_children(size, spots)
@@ -865,6 +1506,15 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let (Some(n), Some(at)) = (over, cursor.position()) {
+                    let click = Click::new(at, mouse::Button::Left, state.click);
+                    state.click = Some(click);
+                    if click.kind() == click::Kind::Double
+                        && let Some(double) = &self.plot.handles[n].on_double
+                    {
+                        shell.publish(double.clone());
+                        shell.capture_event();
+                        return;
+                    }
                     state.take(n, self.plot.handles[n].values(), at);
                     self.say(n, true, shell);
                     let several = self.plot.there(bounds.size(), n).nth(1).is_some();
@@ -918,6 +1568,15 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
                     shell.request_redraw();
                 }
             }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                let turn = over.and_then(|n| self.plot.handles[n].on_wheel.as_ref());
+                let ours = crate::wheel::value_step(state.modifiers).is_some();
+                if let Some(turn) = turn.filter(|_| ours && !crate::wheel::latched()) {
+                    shell.publish(turn(*delta));
+                    shell.capture_event();
+                    return;
+                }
+            }
             Event::Window(iced::window::Event::RedrawRequested(_)) => state.hovered = over,
             _ => {}
         }
@@ -964,26 +1623,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
         if bounds.width < 1.0 || bounds.height < 1.0 {
             return;
         }
+        let seen = in_sight(bounds, *viewport);
         let state = tree.state.downcast_ref::<State>();
         let _canvas = crate::canvas::begin(bounds);
         let drawing = self.drawing(state, bounds);
         let mut kept = state.kept.borrow_mut();
-        if kept.of.as_ref() != Some(&drawing) {
-            // A new one and never the old one over: a part may be drawn twice in a frame.
-            kept.ready = canvas::Cache::new();
-            kept.of = Some(drawing);
-        }
-        let kept = &*kept;
-        let Some(drawing) = &kept.of else {
-            return;
-        };
-        let ready = (kept.ready).draw(renderer, bounds.size(), |frame| drawing.paint(frame));
+        let (drawing, ready) = kept.ready(drawing, seen);
+        let ready = ready.draw(renderer, bounds.size(), |frame| drawing.paint(frame));
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(ready);
         });
@@ -1000,7 +1652,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         if let Some(handle) = self.plot.told(state.held) {
-            let r = DOT + GROWS + RING;
+            let r = GROWS + handle.mark.as_ref().map_or(DOT + RING, Mark::out);
             let side = 2.0 * r;
             let at = self.plot.dot(handle, bounds.size()) + Vector::new(bounds.x, bounds.y);
             let anchor =

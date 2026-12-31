@@ -273,19 +273,22 @@ pub fn screen<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 /// ([`panel_inset`]), so the 24 high header keys fit in it completely.
 pub const TABS_H: f32 = crate::standard::ROW_CONTROL + crate::standard::scale::SPACE_1;
 
-/// The bottom panel when it is closed: its strip of 22 and the panel's inset at the top and bottom.
-pub const DOCK_H: f32 = TABS_H + crate::standard::scale::SPACE_0_5;
-
 /// Tab strip height inside a window panel: [`TABS_H`] without the shape
 /// inset at the top, so tabs sit as far from the panel edge as the height says.
 pub fn strip_h() -> f32 {
     TABS_H - panel_inset().y
 }
 
-/// Tab strip of the bottom panel: a closed panel is just this strip ([`DOCK_H`]) without the shape
-/// inset at the top and bottom.
+/// The bottom panel of 0.1 when it is closed: its strip of 22 and the panel's inset at the top and bottom.
+#[deprecated(since = "0.2.0", note = "`risen` over a `status_line`")]
+pub const DOCK_H: f32 = TABS_H + crate::standard::scale::SPACE_0_5;
+
+/// The strip of tabs of that panel, without its inset.
+#[deprecated(since = "0.2.0", note = "`risen` over a `status_line`")]
 pub fn dock_strip_h() -> f32 {
-    DOCK_H - 2.0 * panel_inset().y
+    #[allow(deprecated)]
+    let whole = DOCK_H;
+    whole - 2.0 * panel_inset().y
 }
 
 /// The content inset of a menu from the edge of the shape.
@@ -419,6 +422,14 @@ pub fn tip_skin() -> Skin {
             )
         }
     })
+}
+
+/// The plate of a [toast](super::toast): the ground of a tooltip, which also comes by itself, as large
+/// and as high over the page as a menu. In the colour of a panel it would be lost over the panel.
+pub(crate) fn toast_skin() -> Skin {
+    let tip = tip_skin();
+    let (radius, drops) = (crate::standard::MENU.live_r(), menu_skin(false).drops);
+    Skin::plain(radius, tip.fill, tip.edge, drops, ZIndex::Tip)
 }
 
 /// A floating plate of buttons over a canvas (an action strip): `raise` fill,
@@ -810,6 +821,7 @@ pub fn padded<'a, M: 'a>(
         skin,
         on_press: None,
         pad,
+        past: 0.0,
     });
     #[cfg(feature = "inspect")]
     let raw = crate::inspect::described(raw, spec);
@@ -831,9 +843,48 @@ pub fn panel<'a, M: Clone + 'a>(
     Element::new(Surface {
         content: content.into(),
         skin,
-        on_press: on_press
-            .map(|message| -> Box<dyn Fn() -> M + 'a> { Box::new(move || message.clone()) }),
+        on_press: said(on_press),
         pad: Padding::ZERO,
+        past: 0.0,
+    })
+}
+
+/// What a press anywhere on a panel says.
+fn said<'a, M: Clone + 'a>(message: Option<M>) -> Option<Box<dyn Fn() -> M + 'a>> {
+    message.map(|message| -> Box<dyn Fn() -> M + 'a> { Box::new(move || message.clone()) })
+}
+
+/// A panel that has risen from the last line of a window: `content` on the ground of the line itself
+/// ([`status::strip`](super::status::strip)), with no edge and no gap before it. The tabs in the line
+/// ([`StatusLine::tabs`](super::status_line::StatusLine::tabs)) are its foot, so it stands right on it.
+/// Only its head is round, as that of the panels is. Its content lies on the desk
+/// ([`Place::Desk`](crate::scheme::Place)); plain words take the ink of that place by themselves.
+/// `on_press` is as in [`panel`].
+///
+/// In a window that lies on its scene it is a plate of glass, one with the plates of the line.
+pub fn risen<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let skin = Skin {
+        ring: 0.0,
+        // Its content keeps off the round head by its own padding.
+        nested: true,
+        text: Some(crate::scheme::place::text_in(crate::scheme::Place::Desk)),
+        ..Skin::plain(
+            iced::border::top(crate::standard::PANEL.live_r()),
+            theme::activity(),
+            Color::TRANSPARENT,
+            Vec::new(),
+            ZIndex::Base,
+        )
+    };
+    Element::new(Surface {
+        content: content.into(),
+        skin,
+        on_press: said(on_press),
+        pad: Padding::ZERO,
+        past: crate::light::world::RISEN_FOOT,
     })
 }
 
@@ -925,14 +976,19 @@ pub fn panel_over<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
 }
 
 fn panel_over_skin() -> Skin {
+    // The long shadow of a dialog would put out the words and the plates in the last line of the window:
+    // the panel floats as a menu does.
+    let drops = drops("float");
     match crate::light::world::glass() {
-        // The long shadow of a dialog would put out the plates in the last line of the window.
         Some(fill) => Skin {
             fill,
-            drops: drops("float"),
+            drops,
             ..dialog_plain()
         },
-        None => dialog_skin(),
+        None => Skin {
+            drops,
+            ..dialog_skin()
+        },
     }
 }
 
@@ -1044,10 +1100,15 @@ impl Dim {
     }
 }
 
+/// Nothing under `window` receives events, and Tab stays in it.
+fn over<'a, M: 'a>(window: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    crate::focus::scope(iced::widget::opaque(window))
+}
+
 /// A window with dimming: `framed` in the center, nothing under it receives
 /// events. One way to do "window plus backdrop".
 pub fn modal<'a, M: 'a>(framed: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    iced::widget::opaque(iced::widget::center(framed).style(Dim::Full.style()))
+    over(iced::widget::center(framed).style(Dim::Full.style()))
 }
 
 /// A window with dimming whose top edge stays where it opened: centered the first time, then
@@ -1055,7 +1116,7 @@ pub fn modal<'a, M: 'a>(framed: impl Into<Element<'a, M>>) -> Element<'a, M> {
 /// what is under the mouse does not move. It moves up only if it would leave the window, and is
 /// centered again when the application window changes size.
 pub fn modal_steady<'a, M: 'a>(framed: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    iced::widget::opaque(
+    over(
         iced::widget::container(Element::new(Steady {
             content: framed.into(),
         }))
@@ -1217,7 +1278,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Steady<'_, M> {
 /// The same with padding `pad` from the edge of the application window (a large
 /// dialog shrinks but not right up to the edge).
 pub fn modal_inset<'a, M: 'a>(framed: impl Into<Element<'a, M>>, pad: f32) -> Element<'a, M> {
-    iced::widget::opaque(
+    over(
         iced::widget::center(framed)
             .padding(pad)
             .style(Dim::Full.style()),
@@ -1228,7 +1289,7 @@ pub fn modal_inset<'a, M: 'a>(framed: impl Into<Element<'a, M>>, pad: f32) -> El
 /// choosing how the window under it looks. Nothing under it receives events, as under
 /// [`modal_inset`].
 pub fn modal_clear<'a, M: 'a>(framed: impl Into<Element<'a, M>>, pad: f32) -> Element<'a, M> {
-    iced::widget::opaque(iced::widget::center(framed).padding(pad))
+    over(iced::widget::center(framed).padding(pad))
 }
 
 /// The room a window of a [`scrim`] leaves under itself: a status line may lie over the scrim at the
@@ -1254,11 +1315,12 @@ pub fn scrim<'a, M: Clone + 'a>(
             }),
     )
     .on_press(on_close);
-    iced::widget::container(inner)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(Dim::Light.style())
-        .into()
+    crate::focus::scope(
+        iced::widget::container(inner)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(Dim::Light.style()),
+    )
 }
 
 struct Surface<'a, M> {
@@ -1271,6 +1333,8 @@ struct Surface<'a, M> {
     /// edge of the form, and the room off the rounded corner (`inset`) is part of it, not added
     /// to it. Zero — the content lies right at the corner's room.
     pad: Padding,
+    /// How far under its lower edge the plate goes on for the scene under it ([`risen`]).
+    past: f32,
 }
 
 /// Where the content lies from the edge of a form with corner room `inset` and padding `pad`:
@@ -1299,7 +1363,29 @@ impl<M> Surface<'_, M> {
     /// The shape on the layout's `bounds`, its edges on the device pixel grid (`finish::snap`, as
     /// a browser snaps a box).
     fn shape(&self, bounds: Rectangle) -> Rectangle {
-        crate::finish::snap(bounds, look::with(|look| look.choice.scale))
+        let b = crate::finish::snap(bounds, look::with(|look| look.choice.scale));
+        Rectangle {
+            height: b.height + self.lap(),
+            ..b
+        }
+    }
+
+    /// A plate that goes on under its lower edge laps over what it stands on by a device pixel, or a pixel both of
+    /// them have a part of would be a line between them.
+    fn lap(&self) -> f32 {
+        if self.past > 0.0 {
+            1.0 / look::with(|look| look.choice.scale)
+        } else {
+            0.0
+        }
+    }
+
+    /// What a scene knows of the plate `b`: one that goes on under its lower edge has no edge there.
+    fn ground(&self, b: Rectangle) -> Rectangle {
+        Rectangle {
+            height: b.height - self.lap() + self.past,
+            ..b
+        }
     }
 
     /// The content rectangle: wholly inside the shape and inside the border.
@@ -1377,13 +1463,19 @@ impl Skin {
             if spots.is_empty() {
                 renderer.fill_quad(rounded(b, skin.radius), veil);
             } else {
+                let (places, scale) =
+                    look::with(|look| (look.palette.places.is_some(), look.choice.scale));
                 let plate = crate::recede::Spot {
                     area: b,
                     radius: skin.largest(),
                     seen: b,
-                    ground: skin.veil,
+                    // Without places the plate dims as it does with nothing lit on it.
+                    ground: if places {
+                        skin.veil
+                    } else {
+                        veil.scale_alpha(1.0 / skin.dim)
+                    },
                 };
-                let scale = look::with(|look| look.choice.scale);
                 crate::recede::veil(renderer, plate, spots, skin.dim, scale);
             }
         }
@@ -1685,7 +1777,7 @@ impl<M> Surface<'_, M> {
     ) {
         let b = self.shape(crate::unfold::as_seen(layout.bounds()));
         // A panel of glass has no plate and no shadow of its own: the scene under it draws them.
-        crate::light::world::panel(b, self.skin.largest(), |glass| {
+        crate::light::world::panel(self.ground(b), self.skin.largest(), |glass| {
             self.paint_at(
                 b, glass, tree, renderer, theme, style, layout, cursor, viewport, stage,
             );
@@ -1752,12 +1844,15 @@ impl<M> Surface<'_, M> {
                 }
             });
         };
-        let places = self.skin.dim > 0.0 && look::with(|look| look.palette.places.is_some());
         let inside = |renderer: &mut iced::Renderer| {
-            crate::light::world::plate(b, self.skin.largest(), || inside(renderer));
+            crate::light::world::plate(self.ground(b), self.skin.largest(), || inside(renderer));
         };
-        let spots = if places {
-            crate::recede::gather(|| inside(renderer))
+        let spots = if self.skin.dim > 0.0 {
+            let mut spots = crate::recede::gather(|| inside(renderer));
+            if look::with(|look| look.palette.places.is_none()) {
+                spots.retain(|spot| spot.ground == crate::recede::NO_VEIL);
+            }
+            spots
         } else {
             inside(renderer);
             Vec::new()
@@ -1766,7 +1861,7 @@ impl<M> Surface<'_, M> {
         // quads before text, and the text would lie over the border.
         if glass {
             // The edge of glass is the scene's; what a panel says by its light is said of its dark part.
-            if let Some((b, radius)) = crate::light::world::smoked(b)
+            if let Some((b, radius)) = crate::light::world::smoked(self.ground(b))
                 && let Some(seen) = b.intersection(viewport)
             {
                 let skin = Skin {

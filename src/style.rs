@@ -23,7 +23,7 @@ use iced::{Color, Rectangle};
 
 use crate::finish::{Drawn, Flat, Overflow};
 use crate::ink::{GRAPHIC_MIN, TEXT_MIN};
-use crate::scheme::Look;
+use crate::scheme::{Contrast, Look};
 use crate::standard::ShadowColor;
 use crate::state::{self, Grounds, Shows, Spot, Status, Tone};
 use crate::transition::Between;
@@ -1273,11 +1273,7 @@ impl Case {
     fn shade_colour(self, look: &Look, state: State, shade: Shade, own: ShadowColor) -> Color {
         match (shade.tint, own) {
             (Some(tint), _) => self.colour(look, state, tint),
-            (None, ShadowColor::Black(share)) => {
-                Color::BLACK.scale_alpha(share * crate::theme::shade())
-            }
-            (None, ShadowColor::IslandShade) => look.materials.island_shade,
-            (None, ShadowColor::Glow(share)) => look.materials.on_glow.scale_alpha(share),
+            (None, own) => crate::finish::shadow_ink(look, own),
         }
     }
 
@@ -1300,9 +1296,38 @@ impl Case {
 
     /// The border of the part in `state`; `None`: it has none.
     pub(crate) fn edge(self, look: &Look, state: State) -> Option<Color> {
-        self.style(state)
-            .border
-            .map(|tint| self.colour(look, state, tint))
+        let (tint, _) = self.outline(look, state);
+        tint.map(|tint| self.colour(look, state, tint))
+    }
+
+    /// Its border in the table, and where the person asks for more contrast one round every part that is
+    /// told from its ground only by its fill; that of a field that is typed in is the one of the focus.
+    fn outline(self, look: &Look, state: State) -> (Option<Tint>, f32) {
+        let filled = matches!(
+            self.part,
+            Part::Button
+                | Part::ButtonInTray
+                | Part::Select
+                | Part::SelectInTray
+                | Part::Chip
+                | Part::Tray
+                | Part::Menu
+                | Part::Field
+        );
+        let style = self.style(state);
+        let own = style.border.filter(|_| style.border_width > 0.0);
+        let seen = |tint: Tint| self.colour(look, state, tint).a > 0.0;
+        if filled && look.choice.prefers.contrast == Contrast::More && !own.is_some_and(seen) {
+            let typed = self.part == Part::Field && matches!(state, State::On | State::OnHover);
+            let (name, width) = if typed {
+                (Name::Sel, 2.0)
+            } else {
+                (Name::HairStrong, 1.0)
+            };
+            (Some(Tint::new(name, 1.0)), width)
+        } else {
+            (style.border, style.border_width)
+        }
     }
 
     /// The light line along the top of the part in `state`.
@@ -1314,7 +1339,8 @@ impl Case {
 
     /// The width of its border, points at one device pixel or more each.
     pub(crate) fn edge_width(self, look: &Look, state: State) -> f32 {
-        crate::scheme::Shape::hairline(look.choice.scale) * self.style(state).border_width
+        let (_, width) = self.outline(look, state);
+        crate::scheme::Shape::hairline(look.choice.scale) * width
     }
 
     /// The bar at its left edge on the way between two statuses.
@@ -1350,6 +1376,7 @@ impl Case {
     /// The box of the part in `state`.
     pub fn drawn(self, look: &Look, state: State) -> Drawn {
         let style = self.style(state);
+        let (ring, ring_width) = self.outline(look, state);
         let mut drawn = Drawn {
             fill: match style.fill {
                 None => Flat::None,
@@ -1367,12 +1394,12 @@ impl Case {
                 }
                 Some(tint) => Flat::One(self.colour(look, state, tint)),
             },
-            ring: style.border.map(|tint| match tint.name {
+            ring: ring.map(|tint| match tint.name {
                 // On a border the tone is a line, not a layer: the colour of the words.
                 Name::Tone => self.inked(look, state, tint, true),
                 _ => self.colour(look, state, tint),
             }),
-            ring_width: style.border_width,
+            ring_width,
             light: style.light.map(|beam| {
                 (
                     beam.angle,

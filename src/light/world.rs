@@ -598,9 +598,13 @@ const LOW_APART: f32 = 8.0;
 /// How high the last line of a window is, and how far over its middle the things on a ground stand.
 const LAST_LINE: f32 = crate::parts::status::HEIGHT;
 const LAST_UP: f32 = 2.0;
+/// How far into the last line the plate of a panel that rises from it goes: what is smoked in it ends where it
+/// does in the plates of the line, and they are one glass.
+pub(crate) const RISEN_FOOT: f32 =
+    LAST_LINE / 2.0 - LAST_UP + LOW_PLATE / 2.0 - lying::CLEAR_LOW + lying::CLEAR_PANEL;
 
 /// The place of the things in a row, without the steps to what is not there now.
-fn filled(row: Layout<'_>) -> Rectangle {
+pub(crate) fn filled(row: Layout<'_>) -> Rectangle {
     let b = row.bounds();
     let is_there = |child: &Layout<'_>| child.bounds().width >= 1.0;
     let all = row.children().count();

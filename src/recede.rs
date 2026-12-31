@@ -8,8 +8,8 @@
 //! While a panel draws its content, the places in it ([`crate::scheme::lying`]) say where they lie
 //! ([`note`]); then the panel lays its veil in pieces ([`veil`]). The pieces of two neighbours meet
 //! on the pixel grid and share the pixels of a round corner between them, so there is no seam.
-//! A palette without places of its own ([`crate::scheme::Palette::places`]) has one veil, as
-//! before.
+//! A palette without places of its own ([`crate::scheme::Palette::places`]) has one veil over the
+//! whole panel. What keeps its own light ([`crate::scheme::Scope::lit`]) is left out of either.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,6 +30,9 @@ pub(crate) struct Spot {
     /// What it fades toward.
     pub(crate) ground: Color,
 }
+
+/// The ground of a spot with no veil on it.
+pub(crate) const NO_VEIL: Color = Color::TRANSPARENT;
 
 /// The spots noted while one panel draws, the outer before the inner, and how far what is drawn
 /// now is scrolled.

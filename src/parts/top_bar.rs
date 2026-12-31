@@ -81,13 +81,13 @@ pub fn flat_press<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let (hover, radius) = look::with(|look| (look.materials.hover, look.shape.key));
-    iced::widget::button(
+    let button = iced::widget::button(
         container(content)
             .height(crate::standard::ROW_CONTROL)
             .center_y(crate::standard::ROW_CONTROL),
     )
     .padding([0.0, crate::standard::scale::SPACE_2])
-    .on_press(on_press)
+    .on_press(on_press.clone())
     .style(move |_: &Theme, status| iced::widget::button::Style {
         background: matches!(
             status,
@@ -99,8 +99,8 @@ pub fn flat_press<'a, M: Clone + 'a>(
             ..iced::Border::default()
         },
         ..iced::widget::button::Style::default()
-    })
-    .into()
+    });
+    crate::focus::quiet(button, Some(on_press), radius, iced::Padding::ZERO)
 }
 
 /// A row of groups: [`Piece::Rule`] draws a rule between neighbours, and every piece is

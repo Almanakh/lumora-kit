@@ -215,9 +215,11 @@ fn what_is_not_gone_to() {
     assert!(!redraw(&mut follow, 0.5, false, 100.0), "the hand's own");
     motion::advance(Duration::from_millis(60));
     assert!(redraw(&mut follow, 0.4, false, 100.0), "an answer later");
-    let stepped: [fn(f32) -> Element<'static, f32>; 3] = [
+    let stepped: [fn(f32) -> Element<'static, f32>; 5] = [
         |value| knob(value, COLOUR).stepped(true).into(),
         |value| fader(value, COLOUR).stepped(true).into(),
+        |value| knob(value, COLOUR).steps(5).into(),
+        |value| fader(value, COLOUR).steps(5).into(),
         |value| slider::slider(value, COLOUR).step(0.2).into(),
     ];
     for part in stepped {

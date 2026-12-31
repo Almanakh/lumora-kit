@@ -1,0 +1,273 @@
+<!--
+Pages a browser and the kit lay out alike. `measure.cjs` measures them in Chromium into `chromium.txt`, and the
+test `parts::flex::browser` builds the same boxes from this file and compares every one of them. A page is only
+boxes: a style, words, and other rules from a width on (`data-640` is `@media (min-width: 640px)`).
+-->
+
+<page name="toolbar">
+<div style="display:flex; align-items:center; gap:16px; padding:8px 16px; border:1px solid">
+  <div>Studio</div>
+  <div style="flex-grow:1; max-width:480px; height:32px"></div>
+  <div style="display:flex; gap:8px; margin-left:auto">
+    <div style="padding:6px 12px">Help</div>
+    <div style="padding:6px 12px">Sign in</div>
+  </div>
+</div>
+</page>
+
+<page name="sidebar">
+<div style="display:flex; height:300px">
+  <div style="width:240px; padding:12px; border:1px solid">A column of a given width, which gives some of it away when the room is short</div>
+  <div style="flex:1; min-width:0; padding:12px">
+    <div>The rest of the window, with words that go on in as many lines as they need at this width of it.</div>
+  </div>
+</div>
+</page>
+
+<page name="short-room">
+<div style="display:flex; gap:12px">
+  <div>Three texts that are longer than their room together</div>
+  <div style="flex-shrink:3">give away as much of it as their share says</div>
+  <div style="flex-shrink:0; padding:0 4px">and this one nothing</div>
+</div>
+</page>
+
+<page name="longest-word">
+<div style="display:flex; gap:8px">
+  <div style="width:400px">Incomprehensibilities stay whole</div>
+  <div style="width:400px; min-width:0">Incomprehensibilities do not</div>
+  <div style="width:400px; overflow:hidden">Incomprehensibilities are cut</div>
+</div>
+</page>
+
+<page name="chips">
+<div style="display:flex; flex-wrap:wrap; gap:8px 12px; justify-content:center; padding:10px">
+  <div style="padding:4px 10px; border:1px solid">Drums</div>
+  <div style="padding:4px 10px; border:1px solid">Bass line</div>
+  <div style="padding:4px 10px; border:1px solid">Voices and choirs</div>
+  <div style="padding:4px 10px; border:1px solid">Keys</div>
+  <div style="padding:4px 10px; border:1px solid">Recorded in the field</div>
+  <div style="padding:4px 10px; border:1px solid">Strings</div>
+  <div style="padding:4px 10px; border:1px solid">One shot</div>
+</div>
+</page>
+
+<page name="shared-room">
+<div style="display:flex; flex-direction:column; gap:6px">
+  <div style="display:flex; justify-content:space-between"><div>One</div><div>Two</div><div>Three</div></div>
+  <div style="display:flex; justify-content:space-around"><div>One</div><div>Two</div><div>Three</div></div>
+  <div style="display:flex; justify-content:space-evenly"><div>One</div><div>Two</div><div>Three</div></div>
+  <div style="display:flex; justify-content:flex-end; gap:5px"><div>One</div><div>Two</div><div>Three</div></div>
+  <div style="display:flex; justify-content:center"><div>One</div><div>Two</div><div>Three</div></div>
+</div>
+</page>
+
+<page name="across">
+<div style="display:flex; align-items:center; gap:10px; min-height:90px">
+  <div style="height:30px; width:40px"></div>
+  <div style="align-self:flex-start">Above</div>
+  <div style="align-self:flex-end">Below</div>
+  <div style="align-self:stretch; width:20px"></div>
+  <div style="flex:1; padding:3px">In the middle, however many lines the words of this box make of the width</div>
+</div>
+</page>
+
+<page name="one-line-of-words">
+<div style="display:flex; align-items:baseline; gap:10px">
+  <div style="font-size:28px; line-height:36px">Title</div>
+  <div style="padding-top:9px">and its note</div>
+  <div style="font-size:11px; line-height:14px; margin-top:4px">small</div>
+</div>
+</page>
+
+<page name="shares">
+<div style="display:flex; flex-direction:column; gap:4px">
+  <div style="display:flex"><div style="flex:1">a</div><div style="flex:2">longer</div><div style="flex:1">b</div></div>
+  <div style="display:flex"><div style="flex-grow:1">a</div><div style="flex-grow:2">longer</div><div style="flex-grow:1">b</div></div>
+  <div style="display:flex"><div style="flex-grow:0.2">a</div><div style="flex-grow:0.3">longer</div></div>
+  <div style="display:flex"><div style="flex:1 1 100px"></div><div style="flex:3 2 200px"></div><div style="flex:0 1 400px; height:5px"></div></div>
+  <div style="display:flex"><div style="flex-basis:25%"></div><div style="flex:1 1 60%; max-width:300px"></div><div style="flex:1; height:5px"></div></div>
+</div>
+</page>
+
+<page name="page-of-a-window">
+<div style="display:flex; flex-direction:column; height:360px">
+  <div style="height:48px"></div>
+  <div style="flex:1; display:flex; flex-direction:column; min-height:0; padding:10px">
+    <div>Words at the top</div>
+    <div style="margin-top:auto">Words at the bottom</div>
+  </div>
+  <div style="padding:6px">A line of status</div>
+</div>
+</page>
+
+<page name="stack-to-row">
+<div style="display:flex; flex-direction:column; gap:8px; padding:8px" data-640="flex-direction:row; gap:16px" data-1024="padding:24px; align-items:center">
+  <div style="height:40px" data-640="width:33%; height:auto">First</div>
+  <div style="height:40px" data-640="flex:1; height:80px">Second</div>
+  <div style="display:none" data-768="display:block; width:120px">From 768 on</div>
+</div>
+</page>
+
+<page name="middle-of-the-page">
+<div style="padding:0 16px">
+  <div style="max-width:600px; margin:24px auto">
+    <div style="margin-bottom:12px">A heading</div>
+    <div style="margin:20px 0">A paragraph with the larger of two rooms above it, and long enough for more than one line in a narrow window.</div>
+    <div style="width:50%; margin-left:auto">Half, at the end</div>
+    <div style="width:80px; margin:0 auto; height:10px"></div>
+  </div>
+</div>
+</page>
+
+<page name="columns">
+<div style="display:grid; grid-template-columns:200px 1fr 2fr; gap:12px">
+  <div>Given</div><div>One share</div><div>Two shares of what is left</div>
+  <div>Second row</div><div style="padding:8px">Incomprehensibilities</div><div></div>
+</div>
+</page>
+
+<page name="as-many-as-fit">
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:16px; padding:8px">
+  <div style="height:40px"></div><div style="height:60px"></div><div style="height:30px"></div><div style="height:20px"></div><div style="height:50px"></div>
+</div>
+</page>
+
+<page name="few-in-many">
+<div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:10px"><div>One</div><div>Two</div></div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; margin-top:10px"><div>One</div><div>Two</div></div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, 100px); gap:10px; justify-content:center"><div>One</div><div>Two</div><div>Three</div><div>Four</div></div>
+</div>
+</page>
+
+<page name="named-places">
+<div style="display:grid; grid-template-areas:'head' 'main' 'side' 'foot'; gap:8px" data-640="grid-template-columns:180px 1fr; grid-template-areas:'head head' 'side main' 'foot foot'" data-1024="grid-template-columns:180px 1fr 25%; grid-template-areas:'head head head' 'side main .' 'foot foot foot'">
+  <div style="grid-area:head; height:40px"></div>
+  <div style="grid-area:side">A column with some words in it</div>
+  <div style="grid-area:main; min-height:120px">The main thing</div>
+  <div style="grid-area:foot">The end</div>
+</div>
+</page>
+
+<page name="spans">
+<div style="display:grid; grid-template-columns:repeat(4, 1fr); grid-auto-rows:40px; gap:6px; grid-auto-flow:row dense">
+  <div style="grid-column:span 2"></div>
+  <div style="grid-column:span 3"></div>
+  <div></div>
+  <div style="grid-row:span 2"></div>
+  <div style="grid-column:1 / -1"></div>
+  <div style="grid-column:2 / span 2; grid-row:5"></div>
+  <div></div>
+</div>
+</page>
+
+<page name="columns-by-content">
+<div>
+  <div style="display:grid; grid-template-columns:auto auto"><div>Short</div><div>A longer text in the second of two columns</div></div>
+  <div style="display:grid; grid-template-columns:min-content max-content 1fr; column-gap:7px"><div>As narrow as it can</div><div>In one line</div><div>and the rest of the room</div></div>
+  <div style="display:grid; grid-template-columns:fit-content(150px) minmax(0, 1fr)"><div>No wider than so many points</div><div>and the rest</div></div>
+  <div style="display:grid; grid-template-columns:max-content max-content; justify-content:space-between; align-items:center"><div>Left</div><div style="height:33px">Right</div></div>
+</div>
+</page>
+
+<page name="in-a-place">
+<div style="display:grid; grid-template-columns:1fr 1fr; grid-template-rows:80px 80px; place-items:center">
+  <div>Middle</div>
+  <div style="justify-self:end; align-self:start">Corner</div>
+  <div style="justify-self:stretch">As wide as the column</div>
+  <div style="align-self:stretch; padding:5px">As high as the row</div>
+</div>
+</page>
+
+<page name="over-others">
+<div style="position:relative; height:200px; padding:20px">
+  <div style="height:50px">Below</div>
+  <div style="position:absolute; top:10px; right:12px">A mark</div>
+  <div style="position:absolute; inset:0"></div>
+  <div style="position:absolute; left:50%; bottom:10%; width:25%; height:30px"></div>
+  <div style="position:relative; top:5px; left:7px; width:60px; height:20px"></div>
+  <div style="position:absolute; width:90px; height:12px"></div>
+</div>
+</page>
+
+<page name="shape">
+<div style="display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap">
+  <div style="width:50%; aspect-ratio:16 / 9"></div>
+  <div style="height:45px; aspect-ratio:2"></div>
+  <div style="flex:1; min-width:100px; aspect-ratio:1"></div>
+</div>
+</page>
+
+<page name="shape-of-a-line">
+<div style="display:flex; gap:10px; align-items:flex-start">
+  <div style="flex:1; aspect-ratio:2"></div>
+  <div style="flex:1; aspect-ratio:1; padding:5px"><div>Words in a box of a shape</div></div>
+  <div style="flex:1; aspect-ratio:4 / 3; display:flex; align-items:center; justify-content:center"><div>Middle</div></div>
+</div>
+</page>
+
+<page name="shape-of-a-column">
+<div style="display:flex; flex-direction:column; height:300px; align-items:flex-start">
+  <div style="flex:1; aspect-ratio:2"></div>
+  <div style="flex:2; aspect-ratio:1; display:flex; align-items:flex-end"><div>Below</div></div>
+</div>
+</page>
+
+<page name="shares-of-a-height">
+<div style="height:240px; display:flex; gap:8px">
+  <div style="width:30%; height:100%"></div>
+  <div style="flex:1; display:flex; flex-direction:column">
+    <div style="height:25%"></div>
+    <div style="flex:1"></div>
+  </div>
+  <div style="flex:1"><div style="height:50%; width:50%"></div></div>
+</div>
+</page>
+
+<page name="turned-round">
+<div>
+  <div style="display:flex; flex-direction:row-reverse; gap:4px"><div>One</div><div>Two</div><div>Three</div></div>
+  <div style="display:flex; gap:4px"><div style="order:2">One</div><div>Two</div><div style="order:-1">Three</div></div>
+  <div style="display:flex; flex-direction:column-reverse"><div>One</div><div>Two</div></div>
+  <div style="display:flex; flex-wrap:wrap-reverse; gap:4px"><div style="width:200px">One</div><div style="width:200px">Two</div><div style="width:200px; height:40px">Three</div></div>
+  <div style="display:flex; flex-direction:row-reverse; justify-content:space-between"><div>One</div><div>Two</div></div>
+</div>
+</page>
+
+<page name="lines-in-a-height">
+<div style="display:flex; flex-wrap:wrap; height:220px; align-content:space-between; gap:4px">
+  <div style="width:45%; height:30px"></div><div style="width:45%; height:40px"></div><div style="width:45%; height:20px"></div><div style="width:150px"></div>
+</div>
+</page>
+
+<page name="limits">
+<div style="padding:10px">
+  <div style="width:50%; min-width:200px; max-width:400px; height:10px"></div>
+  <div style="width:90%; max-width:75%; height:10px"></div>
+  <div style="width:fit-content; padding:0 5px">As wide as the words of it are, as far as there is room for all these words in a single line</div>
+  <div style="width:min-content">As narrow as possible</div>
+  <div style="width:max-content">In one line</div>
+  <div style="width:calc(100% - 40px); margin-left:calc(25% - 60px); max-width:calc(50% + 100px)">A share less some points</div>
+  <div style="max-height:30px; min-height:25px"></div>
+</div>
+</page>
+
+<page name="cards">
+<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:16px; padding:16px">
+  <div style="display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid">
+    <div style="aspect-ratio:3 / 2"></div>
+    <div>A short name</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto"><div>12</div><div style="padding:6px 14px">Open</div></div>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid">
+    <div style="aspect-ratio:3 / 2"></div>
+    <div>A name that is so long that it takes two lines or even three of them</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto"><div>7</div><div style="padding:6px 14px">Open</div></div>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid">
+    <div>Without a picture</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto"><div>1024</div><div style="padding:6px 14px">Open</div></div>
+  </div>
+</div>
+</page>

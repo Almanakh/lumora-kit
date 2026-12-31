@@ -370,6 +370,16 @@ impl Status {
         !matches!(self, Self::Disabled)
     }
 
+    /// `colour` of a part on the panel in this state: half of itself when the part is switched off. For
+    /// a part painted by itself, with no row in the table of styles.
+    pub(crate) fn dim(self, colour: Color) -> Color {
+        if self.is_enabled() {
+            colour
+        } else {
+            disabled(colour, crate::theme::panel())
+        }
+    }
+
     /// Its name, as a catalog column and a CSS selector say it.
     pub const fn name(self) -> &'static str {
         match self {
@@ -856,6 +866,19 @@ pub fn on_plate(look: &Look, tone: Tone, rests: &Grounds) -> Option<(Color, Colo
 /// its choice by a lighter (on a light desk darker) row.
 pub const CHOSEN_ROW: f32 = 0.14;
 
+/// The least contrast of the fill of a chosen row to the ground of its list.
+pub(crate) const CHOSEN_APART: f32 = 1.15;
+
+/// The fill of a chosen row of a list on `ground`, where `selection` is made for another one: the same
+/// where it is seen, else [`CHOSEN_ROW`] from the ground toward `text`.
+pub(crate) fn chosen_on(ground: Color, selection: Color, text: Color) -> Color {
+    if crate::ink::contrast(over(selection, ground), ground) < CHOSEN_APART {
+        crate::theme::mix(ground, text, CHOSEN_ROW)
+    } else {
+        selection
+    }
+}
+
 /// The least contrast of the plate of a bare button that is on (`bare_plate`) to its row, chosen or
 /// not. The step under the mouse stands about 1.2 to 1.4 from it: the two are not taken for each other.
 pub const BARE_ON_APART: f32 = 1.9;
@@ -1261,7 +1284,7 @@ pub fn ink(look: &Look, spot: Spot, shows: Shows, want: Color, floor: f32) -> Co
     ink::fit(
         want,
         grounds(look, shows, &spot.rests(look)).as_slice(),
-        floor,
+        look.choice.prefers.contrast.floor(floor),
     )
 }
 

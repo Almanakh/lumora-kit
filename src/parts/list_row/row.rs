@@ -17,7 +17,7 @@ use crate::state::{self, Shows, Spot, Status};
 use crate::style::{Case, Part, State as Pseudo};
 use crate::transition::{Between, Fade};
 use crate::unfold::{self, Who};
-use crate::{chosen, ink, scheme};
+use crate::{chosen, focus, ink, scheme};
 
 thread_local! {
     /// The row of a long menu under the mouse: the row says so itself as the mouse moves (a scroll
@@ -102,6 +102,14 @@ pub(crate) fn ink_on(want: Color, lit: &[Color], floor: f32) -> Color {
     })
 }
 
+/// The ring of the focus on the row of a list at `bounds`. Rows stand close together and to the edge of
+/// their list, so it is inside.
+pub(crate) fn ring(renderer: &mut iced::Renderer, bounds: Rectangle) {
+    let radius = standard::LIST_ROW.live_r() - chosen::RING_OUT;
+    let inside = bounds.shrink(chosen::RING_OUT);
+    chosen::paint_focus_ring(renderer, inside, radius.max(0.0));
+}
+
 /// The state of a row in the widget tree.
 #[derive(Debug, Default)]
 pub(crate) struct RowState {
@@ -117,6 +125,8 @@ pub(crate) struct RowState {
     /// The mouse is in a row that reports it ([`Row::on_hover`]).
     inside: bool,
     fade: Fade,
+    /// A row of a list is a stop of Tab; one of a menu is not, the arrows go over them.
+    stop: focus::State,
 }
 
 /// A row with `content`, what it does when pressed, and what it is called.
@@ -224,6 +234,11 @@ impl<'a, M> Row<'a, M> {
         self
     }
 
+    /// Whether Tab comes to it.
+    fn is_stop(&self) -> bool {
+        self.on_press.is_some() && matches!(self.face, Face::List { .. })
+    }
+
     /// The status of the row: under the mouse or reached by the keys is the same look.
     fn status(&self, state: &RowState, over: bool) -> Status {
         Status::of(self.enabled, over || state.chosen, state.pressed && over)
@@ -288,6 +303,10 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
                 operation,
             );
         }
+        if self.is_stop() {
+            let state = tree.state.downcast_mut::<RowState>();
+            state.stop.tell(layout.bounds(), operation);
+        }
     }
 
     fn update(
@@ -330,6 +349,12 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
             shell.publish(if over { enter.clone() } else { leave.clone() });
         }
         if !shell.is_event_captured() {
+            if state.stop.pressed(event)
+                && let Some(message) = self.on_press.clone()
+            {
+                shell.publish(message);
+                shell.capture_event();
+            }
             match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | Event::Touch(touch::Event::FingerPressed { .. })
@@ -382,7 +407,8 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
                 ) if state.pressed => {
                     state.pressed = false;
                     state.origin = None;
-                    if std::mem::take(&mut state.dragged) {
+                    let dragged = std::mem::take(&mut state.dragged);
+                    if dragged {
                         shell.invalidate_layout();
                     }
                     state.at = None;
@@ -392,7 +418,11 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
                     {
                         shell.publish(message);
                     }
-                    shell.capture_event();
+                    // The end of a drag is a `drop`: it belongs to what is under the mouse, not to
+                    // the row the drag began on. Taken here, no place would hear it.
+                    if !dragged {
+                        shell.capture_event();
+                    }
                 }
                 _ => {}
             }
@@ -547,6 +577,9 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
                     viewport,
                 );
                 LIT.with(|cell| cell.set(0.0));
+            }
+            if state.stop.ring() {
+                ring(renderer, bounds);
             }
         });
     }

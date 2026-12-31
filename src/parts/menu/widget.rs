@@ -24,6 +24,7 @@ use super::entry::{Kind, LIST_SCROLL, centered_offset, first_of, is_long, long_v
 use super::row::{ROW_HOVER, RowState};
 use super::sub::SubState;
 use crate::chosen;
+use crate::focus::{self, Hears, Walk};
 use crate::lazy_list;
 use crate::meaning::{Meaning, Role};
 use crate::standard;
@@ -430,7 +431,8 @@ impl<'a, Message: 'a> ContextMenu<'a, Message> {
         self.align(Align::End)
     }
 
-    /// The dropdown takes the focus of the keys: Enter or ↓ opens the menu at the current value, then
+    /// The dropdown takes the focus of the keys, also from an application that moves it itself, without
+    /// [`focus::keyboard`](crate::focus::keyboard): Enter or ↓ opens the menu at the current value, then
     /// the keys of the menu go (↑ ↓ past what cannot be used, Enter takes, Esc closes, the focus
     /// stays on the field). Esc on a closed field and a press outside take the focus away. The ring
     /// of the focus is the one of the kit's keys (`chosen`).
@@ -473,7 +475,7 @@ struct State {
     quiet: bool,
     /// The menu has just opened: the first layout puts the scroll of a long list at the current value.
     fresh: bool,
-    /// The focus of the keys is on the field of the dropdown ([`ContextMenu::focusable`]).
+    /// The focus of the keys is on the field of the dropdown.
     focused: bool,
     /// The asks to close every menu seen while this one was closed ([`close_menus`]).
     closes_seen: u64,
@@ -583,7 +585,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         // The focus of the keys on a closed field: Enter or ↓ opens the menu at the current value, as
         // an ask by name does ([`open_dropdown`]); Esc and a press outside take the focus away. Space
         // is not taken: the program may use it. An open menu takes the keys itself.
-        if self.focusable && state.focused && state.open.is_none() {
+        if state.focused && state.open.is_none() {
             match event {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(named),
@@ -794,19 +796,25 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                 .expanded(open)
                 .tell(layout.bounds(), operation);
         }
+        let state = tree.state.downcast_mut::<State>();
+        let (id, content) = (self.id.as_ref(), &mut tree.children[0]);
+        let mut inside = |operation: &mut dyn widget::Operation| {
+            operation.container(id, layout.bounds());
+            operation.traverse(&mut |operation| {
+                (self.content.as_widget_mut()).operate(content, layout, renderer, operation);
+            });
+        };
         if self.focusable {
-            let state = tree.state.downcast_mut::<State>();
-            operation.focusable(self.id.as_ref(), layout.bounds(), state);
+            operation.focusable(id, layout.bounds(), state);
+            inside(operation);
+        } else if self.dropdown {
+            // Only the keyboard of the whole window comes to it, and once: what is in its field is no
+            // stop beside it. The field of a menu under the right button has a press of its own.
+            focus::tell(&mut state.focused, layout.bounds(), operation);
+            inside(&mut Walk(operation, Hears::Loud));
+        } else {
+            inside(operation);
         }
-        operation.container(self.id.as_ref(), layout.bounds());
-        operation.traverse(&mut |operation| {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                operation,
-            );
-        });
     }
 
     fn overlay<'b>(

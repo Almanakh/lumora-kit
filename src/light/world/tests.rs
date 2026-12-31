@@ -349,6 +349,42 @@ fn a_ground_is_laid_once_under_everything_on_wgpu() {
     glassy(0.0);
 }
 
+/// A panel that has risen from the last line is one glass with the plates of the line: what is smoked in it ends
+/// where it does in theirs, and the clear edge under it is past the window.
+#[test]
+fn a_risen_panel_is_one_glass_with_the_line_on_wgpu() {
+    use crate::parts::{status, status_line::status_line, surface};
+    let _turn = crate::testing::gpu_turn("wgpu");
+    let Some(mut film) = Film::new(PLACE, 1.0).on("wgpu") else {
+        return;
+    };
+    glassy(1.0);
+    let scene = probe(Probe {
+        is_ground: true,
+        draws_glass: true,
+        ..Probe::default()
+    });
+    let line = status_line(space(), space(), space());
+    let line = line.tabs(space().width(60).height(16), |_| 100.0);
+    let risen = surface::risen(space().width(280).height(200), None::<()>);
+    let above = PLACE.height - 200.0 - status::HEIGHT;
+    let panels = behind(column![space().height(above), risen]);
+    let view = column![panels, status::strip(line)];
+    frame(&mut film, ground(view), &scene);
+    let lying = scene.borrow_mut().lying.take().expect("a ground");
+    let plates: Vec<Plate> = lying.plates().collect();
+    let [panel, tabs] = plates[..] else {
+        panic!("a panel and a low plate: {plates:?}");
+    };
+    assert!(!panel.is_low && tabs.is_low);
+    let end = |b: Rectangle| b.y + b.height;
+    assert!((panel.bounds.y - above).abs() < 0.01, "{panel:?}");
+    let smoked = (end(panel.smoked), end(tabs.smoked));
+    assert!((smoked.0 - smoked.1).abs() < 0.01, "{smoked:?}");
+    assert!(end(panel.bounds) > PLACE.height);
+    glassy(0.0);
+}
+
 /// Without a graphics card a ground is not laid, and the panels have plates of their own: the window is the same as with no
 /// scene.
 #[test]

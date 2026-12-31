@@ -7,9 +7,12 @@
 //! the middle (pan) fills from the middle.
 //!
 //! Looks: rest; hover, with a thin halo of the role colour around the thumb; drag,
-//! with a wider halo and a brighter fill (`status` shows the same states without a
-//! mouse). A double click returns the default value. The value is a share from 0
-//! to 1; the window converts it into its own units.
+//! with a wider halo and a brighter fill; switched off, half of itself and with no light
+//! (`status` shows the same states without a mouse). A double click returns the default
+//! value ([`Slider::on_default`] takes it over). The value is a share from 0 to 1; the
+//! window converts it into its own units.
+
+use std::borrow::Cow;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse::click::{self, Click};
@@ -26,11 +29,11 @@ use crate::follow::{Follow, Of};
 use crate::hand::{End, Hand, Words};
 use crate::light::{fit_halo, strength};
 use crate::scheme as look;
-use crate::state::Status;
+use crate::state::{self, Status};
 use crate::value_keys::{Act, Keys};
 
 /// `value` on the nearest multiple of `step` (none: as it is), within 0 to 1.
-fn on_step(value: f32, step: Option<f32>) -> f32 {
+pub(super) fn on_step(value: f32, step: Option<f32>) -> f32 {
     match step {
         Some(step) => ((value / step).round() * step).clamp(0.0, 1.0),
         None => value,
@@ -39,7 +42,7 @@ fn on_step(value: f32, step: Option<f32>) -> f32 {
 
 /// A move by a key or the wheel from `from` toward `to`, on a step: at least one step, so that a
 /// move finer than the step does not round back to where it was.
-fn stepped(from: f32, to: f32, step: Option<f32>) -> f32 {
+pub(super) fn stepped(from: f32, to: f32, step: Option<f32>) -> f32 {
     match step {
         Some(step) if (to - from).abs() > f32::EPSILON && (to - from).abs() < step => {
             on_step(from + step * (to - from).signum(), Some(step))
@@ -65,6 +68,8 @@ pub struct Slider<'a, M> {
     on_release: Option<M>,
     /// What Esc in the middle of a drag says; without it the slider puts the value back itself.
     on_cancel: Option<M>,
+    /// What a double click says in place of the default value.
+    on_default: Option<M>,
     /// A state shown without a mouse; `None` — it follows it.
     status: Option<Status>,
     id: Option<&'static str>,
@@ -91,6 +96,7 @@ pub fn slider<'a, M>(value: f32, colour: Color) -> Slider<'a, M> {
         on_change: None,
         on_release: None,
         on_cancel: None,
+        on_default: None,
         status: None,
         id: None,
         readout: None,
@@ -143,7 +149,8 @@ impl<'a, M> Slider<'a, M> {
         }
     }
 
-    /// The message for a new value, 0–1. Without this the slider only shows the value.
+    /// The message for a new value, 0–1. Without this it is switched off, and only
+    /// shows the value.
     #[must_use]
     pub fn on_change(self, change: impl Fn(f32) -> M + 'a) -> Self {
         Self {
@@ -168,6 +175,17 @@ impl<'a, M> Slider<'a, M> {
     pub fn on_cancel(self, message: M) -> Self {
         Self {
             on_cancel: Some(message),
+            ..self
+        }
+    }
+
+    /// A double click, and Home, say `message`, and nothing else: not `on_change` with the default
+    /// value and `on_release`. For a slider that stands for several values at once: one of them may be
+    /// at its default while the others are not, so the message comes wherever the slider stands.
+    #[must_use]
+    pub fn on_default(self, message: M) -> Self {
+        Self {
+            on_default: Some(message),
             ..self
         }
     }
@@ -280,7 +298,7 @@ struct State {
 }
 
 /// Wheel step, as a share of the range (the same as the kit's knob); Alt is a tenth of the step.
-const WHEEL: f32 = 0.02;
+pub(super) const WHEEL: f32 = 0.02;
 
 struct Raw<'a, M> {
     slider: Slider<'a, M>,
@@ -295,14 +313,14 @@ impl<M> Raw<'_, M> {
 
 /// Ends of the track: the thumb sticks out past them by its radius, so the track is
 /// inset from the slider's edges by the thumb radius.
-fn rail(bounds: Rectangle) -> (f32, f32) {
+pub(super) fn rail(bounds: Rectangle) -> (f32, f32) {
     (
         bounds.x + THUMB / 2.0,
         bounds.x + bounds.width - THUMB / 2.0,
     )
 }
 
-fn at(bounds: Rectangle, x: f32) -> f32 {
+pub(super) fn at(bounds: Rectangle, x: f32) -> f32 {
     let (left, right) = rail(bounds);
     ((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0)
 }
@@ -424,11 +442,18 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
         // Keyboard: arrows step, Shift makes the step fine, Home restores the default; the action ends
         // when the key is released. While dragging, keys are not the slider's.
         if !state.hand.holds() {
-            match state
+            let act = state
                 .keys
-                .key(event, self.slider.value, self.slider.default)
-            {
-                Act::Set(value) => {
+                .key(event, self.slider.value, self.slider.default);
+            match (act, &self.slider.on_default) {
+                (Act::Set(_), Some(message)) if state.keys.took_home(event) => {
+                    shell.publish(message.clone());
+                    state.moved();
+                    shell.request_redraw();
+                    shell.capture_event();
+                    return;
+                }
+                (Act::Set(value), _) => {
                     let value = stepped(self.slider.value, value, step);
                     if (value - self.slider.value).abs() > f32::EPSILON {
                         publish(shell, value);
@@ -438,19 +463,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                     shell.capture_event();
                     return;
                 }
-                Act::Release => {
+                (Act::Release, _) => {
                     release(shell);
                     state.moved();
                     shell.request_redraw();
                     shell.capture_event();
                     return;
                 }
-                Act::Leave => {
+                (Act::Leave, _) => {
                     shell.request_redraw();
                     shell.capture_event();
                     return;
                 }
-                Act::Pass => {}
+                (Act::Pass, _) => {}
             }
         }
         if let Event::Mouse(mouse::Event::ButtonPressed(_)) = event
@@ -469,7 +494,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
                 if click.kind() == click::Kind::Double {
                     // Back to the default: a complete action — none at all when it stands there.
                     state.moved();
-                    if moves(state.said, self.slider.default) {
+                    if let Some(message) = self.slider.on_default.clone() {
+                        shell.publish(message);
+                    } else if moves(state.said, self.slider.default) {
                         say(shell, &mut state.said, self.slider.default);
                         release(shell);
                     }
@@ -698,7 +725,52 @@ fn paint(
     value: f32,
     status: Status,
 ) {
-    let (m, glow) = look::with(|look| (look.materials, look.choice.glow));
+    let stops = slider.stops.as_deref().map(|stops| {
+        if status.is_enabled() {
+            Cow::from(stops)
+        } else {
+            stops.iter().map(|stop| status.dim(*stop)).collect()
+        }
+    });
+    let track = paint_track(renderer, bounds, stops.as_deref());
+    let (left, right) = rail(bounds);
+    let x_of = |v: f32| left + v * (right - left);
+    let origin: f32 = if slider.bipolar { 0.5 } else { 0.0 };
+    // In a body that opens the fill is drawn from its zero and then lights up; the thumb stands at the
+    // value from the first frame.
+    let coming = crate::unfold::item();
+    let end = coming.map_or(value, |item| item.drawn(origin, value));
+    let (from, to) = (x_of(origin.min(end)), x_of(origin.max(end)));
+    if slider.stops.is_none() {
+        // The light flows toward the thumb. With zero in the middle (pan) and a value left of the
+        // centre, the strong end is on the left, at the thumb.
+        let flow = if slider.bipolar && value < origin {
+            Flow::Left
+        } else {
+            Flow::Right
+        };
+        paint_fill(renderer, track, (from, to), slider.colour, status, flow);
+    }
+    paint_thumb(renderer, bounds, x_of(value), slider.colour, status);
+}
+
+/// Where the thumb is with its middle at `centre`, on whole screen pixels: at 125 % it stands 1.25
+/// from the top, and a renderer that does not snap (tiny-skia) would lay its rim half-tone.
+fn thumb_at(bounds: Rectangle, centre: f32) -> Rectangle {
+    let mid = bounds.y + bounds.height / 2.0;
+    crate::standard::snap_rect(Rectangle::new(
+        iced::Point::new(centre - THUMB / 2.0, mid - THUMB / 2.0),
+        Size::new(THUMB, THUMB),
+    ))
+}
+
+/// The track of a slider in `bounds`: plain, or a scale of colours. Says where it is.
+pub(super) fn paint_track(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    stops: Option<&[Color]>,
+) -> Rectangle {
+    let m = look::with(|look| look.materials);
     let seen = seen_track(&m);
     let (left, right) = rail(bounds);
     let mid = bounds.y + bounds.height / 2.0;
@@ -709,7 +781,7 @@ fn paint(
     ));
     let radius = TRACK_H / 2.0;
     // A track of colours (`track`) is the scale itself: drawn end to end in them.
-    let ground = match &slider.stops {
+    let ground = match stops {
         Some(stops) => {
             let last = (stops.len() - 1) as f32;
             let scale = stops.iter().enumerate().fold(
@@ -733,7 +805,7 @@ fn paint(
     );
     // Inner shadow from the top (`inset 0 1px 1px`); a track of colours keeps its colours true —
     // a hue is picked by them.
-    if slider.stops.is_none() {
+    if stops.is_none() {
         renderer.fill_quad(
             Quad {
                 bounds: track,
@@ -752,63 +824,98 @@ fn paint(
             ),
         );
     }
-    let x_of = |v: f32| left + v * (right - left);
-    let origin: f32 = if slider.bipolar { 0.5 } else { 0.0 };
-    // In a body that opens the fill is drawn from its zero and then lights up; the thumb stands at the
-    // value from the first frame.
-    let coming = crate::unfold::item();
-    let end = coming.map_or(value, |item| item.drawn(origin, value));
-    let (from, to) = (x_of(origin.min(end)), x_of(origin.max(end)));
-    if to - from >= 1.0 && slider.stops.is_none() {
-        // The fill is at least 3 : 1 against the track: a pale role colour on a light theme gets darker.
-        let fill = crate::theme::accent::graphic(slider.colour, seen);
-        // The fill colour is already mixed with the track: the light (shadow) under it does not
-        // show through, and wgpu and tiny-skia draw the same.
-        let gk = strength(1.0, 1.0, glow) * if status == Status::Pressed { 1.5 } else { 1.0 };
-        let gk = coming.map_or(gk, |item| gk * item.light.max(0.0));
-        let fill = coming.map_or(fill, |item| crate::theme::mix(seen, fill, item.lit(fill).a));
-        let half = Rectangle::new(
-            iced::Point::new(from, track.y),
-            Size::new(to - from, track.height),
-        );
-        // Light, `box-shadow: 0 0 10px·gk rgba(rc, .5·gk)`: the iced shadow is tuned
-        // to match a Gaussian-blurred bar (like the lamp halo).
-        let (shade, blur) = if gk > 0.0 {
-            fit_halo(half.size(), 10.0 * gk, 0.0, (0.5 * gk).min(1.0))
-        } else {
-            (0.0, 0.0)
-        };
-        // A quad shadow, not a baked picture: the thumb drawn later must lie above the light,
-        // and baked pictures lie above every quad of the layer.
-        renderer.fill_quad(
-            Quad {
-                bounds: half,
-                border: Border {
-                    radius: radius.min(half.width / 2.0).into(),
-                    ..Border::default()
-                },
-                shadow: iced::Shadow {
-                    color: Color {
-                        a: shade,
-                        ..slider.colour
-                    },
-                    offset: iced::Vector::ZERO,
-                    blur_radius: blur,
-                },
-                ..Quad::default()
-            },
-            // The end at the thumb is at least 3 : 1 (`fill`); the start is mixed with the track
-            // (`rgba(rc, .5) → rgb(rc)`): the light flows toward the thumb. With zero in the middle
-            // (pan) and a value left of the centre, the strong end is on the left, at the thumb.
-            if slider.bipolar && value < origin {
-                across(fill, mixed(seen, fill, 0.5))
-            } else {
-                across(mixed(seen, fill, 0.5), fill)
-            },
-        );
+    track
+}
+
+/// Where the strong end of a fill is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Flow {
+    Left,
+    Right,
+    /// At both: a thumb stands at each.
+    Both,
+}
+
+/// The lit part of `track`, from one point across to another.
+pub(super) fn paint_fill(
+    renderer: &mut Renderer,
+    track: Rectangle,
+    (from, to): (f32, f32),
+    colour: Color,
+    status: Status,
+    flow: Flow,
+) {
+    if to - from < 1.0 {
+        return;
     }
-    // Thumb: the halo on hover and drag, then the thumb itself.
-    let centre = x_of(value);
+    let (m, glow) = look::with(|look| (look.materials, look.choice.glow));
+    let seen = seen_track(&m);
+    let coming = crate::unfold::item();
+    // The fill is at least 3 : 1 against the track: a pale role colour on a light theme gets darker.
+    let fill = crate::theme::accent::graphic(colour, seen);
+    // Switched off it is half of itself and gives no light. The empty track stays: it is as quiet as
+    // it may be and still be seen.
+    let fill = status.dim(fill);
+    let held = match status {
+        Status::Pressed => 1.5,
+        Status::Disabled => 0.0,
+        _ => 1.0,
+    };
+    // The fill colour is already mixed with the track: the light (shadow) under it does not
+    // show through, and wgpu and tiny-skia draw the same.
+    let gk = strength(1.0, 1.0, glow) * held;
+    let gk = coming.map_or(gk, |item| gk * item.light.max(0.0));
+    let fill = coming.map_or(fill, |item| crate::theme::mix(seen, fill, item.lit(fill).a));
+    let half = Rectangle::new(
+        iced::Point::new(from, track.y),
+        Size::new(to - from, track.height),
+    );
+    // Light, `box-shadow: 0 0 10px·gk rgba(rc, .5·gk)`: the iced shadow is tuned
+    // to match a Gaussian-blurred bar (like the lamp halo).
+    let (shade, blur) = if gk > 0.0 {
+        fit_halo(half.size(), 10.0 * gk, 0.0, (0.5 * gk).min(1.0))
+    } else {
+        (0.0, 0.0)
+    };
+    // The end at the thumb is at least 3 : 1 (`fill`); the start is mixed with the track
+    // (`rgba(rc, .5) → rgb(rc)`).
+    let faint = mixed(seen, fill, 0.5);
+    let ground = match flow {
+        Flow::Left => across(fill, faint),
+        Flow::Right => across(faint, fill),
+        Flow::Both => fill.into(),
+    };
+    let radius = TRACK_H / 2.0;
+    // A quad shadow, not a baked picture: the thumb drawn later must lie above the light,
+    // and baked pictures lie above every quad of the layer.
+    renderer.fill_quad(
+        Quad {
+            bounds: half,
+            border: Border {
+                radius: radius.min(half.width / 2.0).into(),
+                ..Border::default()
+            },
+            shadow: iced::Shadow {
+                color: Color { a: shade, ..colour },
+                offset: iced::Vector::ZERO,
+                blur_radius: blur,
+            },
+            ..Quad::default()
+        },
+        ground,
+    );
+}
+
+/// The thumb with its middle at `centre`: the halo on hover and drag, then the thumb itself.
+pub(super) fn paint_thumb(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    centre: f32,
+    colour: Color,
+    status: Status,
+) {
+    let m = look::with(|look| look.materials);
+    let mid = bounds.y + bounds.height / 2.0;
     let halo = if status == Status::Pressed {
         Some((5.0, 0.30))
     } else if status == Status::Hover {
@@ -827,22 +934,15 @@ fn paint(
                 border: Border {
                     radius: (side / 2.0).into(),
                     width: wide,
-                    color: Color {
-                        a: alpha,
-                        ..slider.colour
-                    },
+                    color: Color { a: alpha, ..colour },
                 },
                 ..Quad::default()
             },
             Color::TRANSPARENT,
         );
     }
-    // The thumb on whole screen pixels: at 125 % it stands 1.25 from the top, and a renderer that
-    // does not snap (tiny-skia) would lay its rim half-tone.
-    let thumb = crate::standard::snap_rect(Rectangle::new(
-        iced::Point::new(centre - THUMB / 2.0, mid - THUMB / 2.0),
-        Size::new(THUMB, THUMB),
-    ));
+    let off = !status.is_enabled();
+    let thumb = thumb_at(bounds, centre);
     crate::finish::drop(
         renderer,
         thumb,
@@ -850,7 +950,11 @@ fn paint(
         1.0,
         3.0,
         Color {
-            a: 0.6,
+            a: if off {
+                0.6 * state::DISABLED_SHARE
+            } else {
+                0.6
+            },
             ..Color::BLACK
         },
     );
@@ -866,6 +970,9 @@ fn paint(
         },
         down(m.thumb[0], m.thumb[1]),
     );
+    if off {
+        crate::finish::veil(renderer, thumb, THUMB / 2.0);
+    }
 }
 
 #[cfg(test)]
@@ -969,18 +1076,23 @@ mod tests {
                 a: 1.0,
             },
         );
-        let view: Element<'static, ()> = slider(0.5, green).track(vec![red, blue]).into();
-        let rgba = crate::testing::pixels(view, Size::new(200.0, HEIGHT), 1.0);
-        let at = |x: usize| {
+        let at = |x: usize, off: bool| {
+            let one = slider(0.5, green).track(vec![red, blue]);
+            let view: Element<'static, ()> = one.on_change(|_| ()).disabled(off).into();
+            let rgba = crate::testing::pixels(view, Size::new(200.0, HEIGHT), 1.0);
             let i = (8 * 200 + x) * 4;
             [rgba[i], rgba[i + 1], rgba[i + 2]]
         };
-        let (left, right) = (at(12), at(188));
+        let (left, right) = (at(12, false), at(188, false));
         assert!(left[0] > 150 && left[2] < 80, "left {left:?}");
         assert!(right[2] > 150 && right[0] < 80, "right {right:?}");
         // Under the thumb's left, half way along: no green fill.
-        let middle = at(60);
+        let middle = at(60, false);
         assert!(middle[1] < 60, "a fill over the track: {middle:?}");
+        // Switched off the scale is half of itself, and so is the thumb.
+        let off = at(12, true);
+        assert!(off[0] < left[0] - 40, "{off:?} for {left:?}");
+        assert_ne!(at(100, true), at(100, false));
     }
 
     /// With a step (`<input type=range step>`), a click lands on the nearest step, and a key or
@@ -1089,19 +1201,87 @@ mod tests {
         assert_eq!(got, [], "a double click at the default");
     }
 
+    /// A slider of several values: a double click and Home say the message of the default and nothing
+    /// else, at the default too, for the other values may not be there.
+    #[test]
+    fn a_taken_over_default_is_said_wherever_the_slider_stands() {
+        use iced::advanced::widget::operation::Focusable;
+        use iced::keyboard::{self, Key, key::Named};
+        #[derive(Debug, Clone, PartialEq)]
+        enum Said {
+            To(f32),
+            Released,
+            Default,
+        }
+        let view = |value: f32| -> Element<'static, Said> {
+            slider(value, Color::WHITE)
+                .default_value(1.0)
+                .on_change(Said::To)
+                .on_release(Said::Released)
+                .on_default(Said::Default)
+                .into()
+        };
+        let end = Point::new(193.0, Y);
+        let twice = [press(end), release(end), press(end), release(end)];
+        assert_eq!(run(view(1.0), ROOM, &twice), [Said::Default]);
+        let got = run(view(0.2), ROOM, &twice);
+        assert_eq!(got, [Said::To(1.0), Said::Released, Said::Default]);
+
+        let home = |pressed: bool| {
+            let key = Key::Named(Named::Home);
+            let physical_key = keyboard::key::Physical::Code(keyboard::key::Code::Home);
+            let (location, modifiers) =
+                (keyboard::Location::Standard, keyboard::Modifiers::empty());
+            Event::Keyboard(if pressed {
+                keyboard::Event::KeyPressed {
+                    key: key.clone(),
+                    modified_key: key,
+                    physical_key,
+                    location,
+                    modifiers,
+                    text: None,
+                    repeat: false,
+                }
+            } else {
+                keyboard::Event::KeyReleased {
+                    key: key.clone(),
+                    modified_key: key,
+                    physical_key,
+                    location,
+                    modifiers,
+                }
+            })
+        };
+        let mut keys = Keys::default();
+        keys.focus();
+        assert_eq!(keys.key(&home(true), 0.2, 1.0), Act::Set(1.0));
+        assert!(keys.took_home(&home(true)));
+        assert_eq!(keys.key(&home(false), 1.0, 1.0), Act::Pass, "nothing ends");
+        let away = Point::new(-5.0, -5.0);
+        let focused: Element<'static, Said> = slider(0.2, Color::WHITE)
+            .on_change(Said::To)
+            .on_release(Said::Released)
+            .on_default(Said::Default)
+            .focused()
+            .into();
+        let got = run(focused, ROOM, &[(home(true), away), (home(false), away)]);
+        assert_eq!(got, [Said::Default]);
+    }
+
     /// Light: the fill and the shadow around it are there at Glow 100 and gone at Glow 0.
     #[test]
     fn glow_zero_takes_the_light_off_the_fill() {
         use crate::testing::{self as look, Choice};
-        let lit = |glow: u16| {
+        let lit = |glow: u16, off: bool| {
             look::update(|choice| {
                 *choice = Choice {
                     glow,
                     ..Choice::default()
                 }
             });
+            let one = slider::<()>(0.5, crate::testing::demo(1));
             let view: Element<'static, ()> =
-                iced::widget::container(Element::from(slider::<()>(0.5, crate::testing::demo(1))))
+                iced::widget::container(Element::from(one.on_change(|_| ()).disabled(off)))
                     .width(200.0)
                     .into();
             let pixels = crate::testing::pixels(view, Size::new(200.0, 40.0), 1.0);
@@ -1109,9 +1289,10 @@ mod tests {
             let at = ((4 * 200 + 40) * 4) as usize;
             pixels[at..at + 3].to_vec()
         };
-        let (off, on) = (lit(0), lit(200));
+        let (dark, on, off) = (lit(0, false), lit(200, false), lit(200, true));
         look::update(|choice| *choice = Choice::default());
-        assert_ne!(off, on, "at Glow 200 there is light above the fill");
+        assert_ne!(dark, on, "at Glow 200 there is light above the fill");
+        assert_eq!(dark, off, "what is switched off has no light at any Glow");
     }
 
     /// The neutral fill (`t2`) is visible on the track: at least 3 : 1 in all themes.

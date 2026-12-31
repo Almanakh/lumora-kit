@@ -2,7 +2,8 @@
 //! a fill. The application keeps its own icon set
 //! and turns each of its icons into an `Icon`; the kit draws them and has a few of its own, the
 //! ones any window needs: the four chevrons, a check, a cross, a plus, full screen in and out,
-//! scissors, a window that opens apart, an eyedropper, a funnel and a star, empty and filled.
+//! scissors, a window that opens apart, an eyedropper, a funnel, an eye open and crossed out, a
+//! star, empty and filled, and the four signs of news: told, done, take care, failed.
 //!
 //! Icons drawn on a canvas: [`parse`] turns a path string into lines and curves, [`view`] and
 //! [`draw`] draw them.
@@ -20,10 +21,15 @@ use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Strok
 use iced::widget::{container, stack};
 use iced::{Color, Element, Fill, Padding, Point, Rectangle, Renderer, Theme, mouse};
 
-/// Line width of an icon 16 points large, before it is rounded to whole pixels: two pixels at 100,
-/// 125 and 150 %, three at 175 and 200 %. It goes with the size on the screen and not with the grid
+/// Line width of an icon 16 points large, before it is rounded to whole pixels: one pixel at 100
+/// and 125 %, two from 150 to 200 %. It goes with the size on the screen and not with the grid
 /// of the drawing, so icons of one size have one line.
-pub const LINE: f32 = 1.6;
+pub const LINE: f32 = 1.1;
+
+/// What a line one pixel wide gets beyond its pixel, in pixels: every line of every icon alike. One
+/// pixel alone is paler than the words next to it, most of all on a light ground, and a slanted or a
+/// round line, which falls between the pixels, is paler still. A line of two pixels needs nothing.
+const MORE: f32 = 0.5;
 
 /// The size of an icon [`LINE`] is said for.
 const LINE_AT: f32 = 16.0;
@@ -31,6 +37,10 @@ const LINE_AT: f32 = 16.0;
 /// The five points of [`Icon::STAR`] and [`Icon::STAR_FILLED`].
 const STAR_PATH: &str =
     "M8 2.5 9.53 6.3 13.61 6.58 10.47 9.2 11.47 13.17 8 11 4.53 13.17 5.53 9.2 2.39 6.58 6.47 6.3z";
+
+/// The lids and the iris of [`Icon::EYE`].
+const EYE_PATH: &str = "M1.5 8C3 5 5.2 3.5 8 3.5 10.8 3.5 13 5 14.5 8 13 11 10.8 12.5 8 12.5 5.2 12.5 3 11 1.5 8z\
+     M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0z";
 
 /// The drawing of an icon: a grid (its side in SVG units), a stroked path and a filled path.
 /// SVG `<circle>` and `<rect>` have to be written as path arcs and lines.
@@ -97,20 +107,20 @@ impl Icon {
         }
     }
 
-    /// The kit's chevrons: a 12-unit box and a 1.5 line in any place (`kit::parts::chevron`).
-    pub const CHEVRON_RIGHT: Self = Self::chevron("chevron_right", "M6.5 5 9.5 8 6.5 11");
+    /// The kit's chevrons: a 12-unit box and one line in any place (`kit::parts::chevron`).
+    pub const CHEVRON_RIGHT: Self = Self::chevron("chevron_right", "M6.5 4.5 10 8 6.5 11.5");
     /// Chevron pointing down.
-    pub const CHEVRON_DOWN: Self = Self::chevron("chevron_down", "M11 6.5 8 9.5 5 6.5");
+    pub const CHEVRON_DOWN: Self = Self::chevron("chevron_down", "M11.5 6.5 8 10 4.5 6.5");
     /// Chevron pointing left.
-    pub const CHEVRON_LEFT: Self = Self::chevron("chevron_left", "M9.5 11 6.5 8 9.5 5");
+    pub const CHEVRON_LEFT: Self = Self::chevron("chevron_left", "M9.5 11.5 6 8 9.5 4.5");
     /// Chevron pointing up.
-    pub const CHEVRON_UP: Self = Self::chevron("chevron_up", "M5 9.5 8 6.5 11 9.5");
+    pub const CHEVRON_UP: Self = Self::chevron("chevron_up", "M4.5 9.5 8 6 11.5 9.5");
     /// Check mark: selected, done.
     pub const CHECK: Self = Self::line("check", "M3.5 8.5 6.5 11.5 12.5 4.5");
     /// Cross: close, remove.
-    pub const CLOSE: Self = Self::line("close", "M4.5 4.5l7 7M11.5 4.5l-7 7");
+    pub const CLOSE: Self = Self::line("close", "M4 4l8 8M12 4l-8 8");
     /// Plus: add. One drawing for every "add"; a "+" typed as text is never used.
-    pub const ADD: Self = Self::line("add", "M8 3.5v9M3.5 8h9");
+    pub const ADD: Self = Self::line("add", "M8 3v10M3 8h10");
     /// Full screen: four corners pointing out — a frame, not an arrow.
     pub const FULL_SCREEN: Self = Self::line(
         "full_screen",
@@ -130,7 +140,7 @@ impl Icon {
     /// A frame with an arrow out of its corner: open apart, in a window of its own.
     pub const EXTERNAL: Self = Self::line(
         "external",
-        "M7 3.5H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9M9.5 2.5h4v4M13.5 2.5 8 8",
+        "M6.5 3.5h-3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M9.5 2.5h4V6.5M13.5 2.5 7.5 8.5",
     );
     /// Eyedropper: pick a colour or a value from the screen.
     pub const EYEDROPPER: Self = Self::line(
@@ -143,7 +153,19 @@ impl Icon {
     /// A magnifier: a search field.
     pub const SEARCH: Self = Self::line(
         "search",
-        "M2.8 7a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0-8.4 0zM10.2 10.2 14 14",
+        "M2.5 7a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0zM10.3 10.3 14 14",
+    );
+    /// An eye: show what is hidden, the letters of a password.
+    pub const EYE: Self = Self::line("eye", EYE_PATH);
+    /// An eye crossed out: hide it again.
+    pub const EYE_OFF: Self = Self::line(
+        "eye_off",
+        "M1.5 8C3 5 5.2 3.5 8 3.5 10.8 3.5 13 5 14.5 8 13 11 10.8 12.5 8 12.5 5.2 12.5 3 11 1.5 8zM3 13 13 3",
+    );
+    /// A sheet of a calendar: a date.
+    pub const CALENDAR: Self = Self::line(
+        "calendar",
+        "M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7.2h11M5.5 2v2.5M10.5 2v2.5",
     );
     /// A star outline: not a favourite.
     pub const STAR: Self = Self::line("star", STAR_PATH);
@@ -157,8 +179,28 @@ impl Icon {
         },
         own_size: false,
     };
+    /// A letter i in a circle: something to know.
+    pub const INFO: Self = Self::line(
+        "info",
+        "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0zM8 7.5v3.2M8 5.2v.1",
+    );
+    /// A triangle with an exclamation mark: something to look at before going on.
+    pub const WARNING: Self = Self::line(
+        "warning",
+        "M7.1 3.3 2 12a1 1 0 0 0 .9 1.5h10.2a1 1 0 0 0 .9-1.5L8.9 3.3a1 1 0 0 0-1.8 0zM8 6.5v3M8 11.3v.1",
+    );
+    /// A check in a circle: it is done.
+    pub const DONE: Self = Self::line(
+        "done",
+        "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0zM5.5 8.2 7.3 10 10.6 6.2",
+    );
+    /// A cross in a circle: it did not work.
+    pub const FAILED: Self = Self::line(
+        "failed",
+        "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0zM6 6l4 4M10 6l-4 4",
+    );
     /// Every icon of the kit's own.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 23] = [
         Self::CHEVRON_RIGHT,
         Self::CHEVRON_DOWN,
         Self::CHEVRON_LEFT,
@@ -173,8 +215,15 @@ impl Icon {
         Self::EYEDROPPER,
         Self::FILTER,
         Self::SEARCH,
+        Self::EYE,
+        Self::EYE_OFF,
+        Self::CALENDAR,
         Self::STAR,
         Self::STAR_FILLED,
+        Self::INFO,
+        Self::WARNING,
+        Self::DONE,
+        Self::FAILED,
     ];
 }
 
@@ -389,9 +438,16 @@ fn side_in(bounds: Rectangle) -> f32 {
 fn origin(icon: Icon, bounds: Rectangle, scale: f32) -> Point {
     let canvas = crate::standard::canvas_origin();
     let side = Fitted::side(icon, side_in(bounds), scale);
+    // A box half a pixel off goes back under a line of odd width: the middle line of such an icon is
+    // already half a pixel forward, and the two halves together would be a pixel off the middle.
+    let half = if phase(Fitted::width(icon, side, scale)) > 0.0 {
+        -2e-3
+    } else {
+        0.0
+    };
     let corner = Point::new(
-        whole((canvas.x + bounds.center_x()) * scale - side / 2.0),
-        whole((canvas.y + bounds.center_y()) * scale - side / 2.0),
+        whole((canvas.x + bounds.center_x()) * scale - side / 2.0 + half),
+        whole((canvas.y + bounds.center_y()) * scale - side / 2.0 + half),
     );
     Point::new(corner.x / scale - canvas.x, corner.y / scale - canvas.y)
 }
@@ -403,7 +459,7 @@ fn shape(segments: &[Segment], origin: Point, scale: f32) -> Option<Path> {
 
 /// An icon in pixels of the screen, from the corner of its box.
 struct Fitted {
-    /// The width of the line, a whole number.
+    /// The width of the line as it is drawn ([`full_line`]).
     width: f32,
     line: Vec<Segment>,
     fill: Vec<Segment>,
@@ -423,16 +479,20 @@ impl Fitted {
         )
     }
 
+    /// The whole pixels of the line of `icon` in a box of `side` pixels.
+    fn width(icon: Icon, side: f32, scale: f32) -> f32 {
+        line_of(if icon.own_size {
+            crate::parts::chevron::STROKE * scale
+        } else {
+            LINE * side / LINE_AT
+        })
+    }
+
     /// `icon` in a place of `place` points at `scale` pixels to a point.
     fn new(icon: Icon, place: f32, scale: f32) -> Self {
         let shape = icon.shape;
         let side = Self::side(icon, place, scale);
-        let width = if icon.own_size {
-            whole(crate::parts::chevron::STROKE * scale)
-        } else {
-            whole(LINE * side / LINE_AT)
-        }
-        .max(1.0);
+        let width = Self::width(icon, side, scale);
         // The test `every_glyph_parses` checks the strings: on an error here the icon is just not
         // drawn, the window does not crash.
         let read = |d: &str| grown(&parse(d).unwrap_or_default(), side / shape.grid);
@@ -440,20 +500,58 @@ impl Fitted {
         if icon.own_size {
             // Two slanted strokes have no edge to put on a pixel; moved apart, the four arrows would
             // stop being one drawing turned.
-            return Self { width, line, fill };
+            return Self {
+                width: full_line(width),
+                line,
+                fill,
+            };
         }
         let mut lines = Nodes::new(side, width);
         lines.read(&line);
+        lines.mirror(&line, &fill);
+        lines.widen(full_line(width) - width);
         // The edge of a fill is an edge as it is, as of a line of even width.
         let mut edges = Nodes::new(side, 0.0);
         edges.read(&fill);
+        edges.keep_even(&fill, &line);
         edges.under = Some(&lines);
         Self {
-            width,
-            fill: edges.place(&fill, 0.0),
+            width: full_line(width),
+            // A filled outline is one drawing: between its fill and its line put on the pixels apart
+            // the ground would show.
+            fill: if fill == line {
+                lines.place(&line, width)
+            } else {
+                edges.place(&fill, 0.0)
+            },
             line: lines.place(&line, width),
         }
     }
+}
+
+/// The figures of a path: each from its `Move` to the next one.
+fn figures(segments: &[Segment]) -> impl Iterator<Item = &[Segment]> {
+    let mut rest = segments;
+    std::iter::from_fn(move || {
+        let end = rest
+            .iter()
+            .skip(1)
+            .position(|s| matches!(s, Segment::Move(_)))
+            .map_or(rest.len(), |k| k + 1);
+        let (figure, after) = rest.split_at(end);
+        rest = after;
+        (!figure.is_empty()).then_some(figure)
+    })
+}
+
+/// The width a line of `line` whole pixels is drawn with ([`MORE`]).
+pub(crate) fn full_line(line: f32) -> f32 {
+    if line < 2.0 { line + MORE } else { line }
+}
+
+/// The line of an icon that would be `pixels` wide: whole pixels of the screen, never less than one.
+pub(crate) fn line_of(pixels: f32) -> f32 {
+    whole(pixels).max(1.0)
 }
 
 /// `value` pixels at the nearest whole one. A half goes up whatever the last digits of the
@@ -471,8 +569,23 @@ struct Axis {
     middle: f32,
     /// 0 — between two pixels, 0.5 — the middle of one: where a line of this icon goes.
     phase: f32,
-    /// The ends of the straight lines, where they were and where they go, in order.
-    nodes: Vec<(f32, f32)>,
+    /// The ends of the straight lines, in order.
+    nodes: Vec<Node>,
+    /// The icon is alike on both sides of the middle, and no line goes along it: what is on the middle
+    /// stays there, and both sides are drawn alike ([`Nodes::keep_even`]).
+    even: bool,
+    /// Nothing of an even icon is put on the pixels here ([`Axis::hold`]).
+    free: bool,
+}
+
+/// An end of a straight line on one axis.
+struct Node {
+    /// Where it was.
+    was: f32,
+    /// Its place on the pixels.
+    now: f32,
+    /// Where it is drawn: `now`, and as far on as a line wider than its pixels asks ([`Axis::widen`]).
+    to: f32,
 }
 
 /// A line `width` pixels wide has whole edges between two pixels or in the middle of one.
@@ -494,33 +607,131 @@ impl Axis {
     }
 
     fn node(&mut self, value: f32) {
-        if self.known(value).is_none() {
-            self.nodes.push((value, self.snap(value, self.phase)));
-            self.nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if self.find(value).is_none() {
+            let now = self.snap(value, self.phase);
+            self.nodes.push(Node {
+                was: value,
+                now,
+                to: now,
+            });
+            self.nodes.sort_by(|a, b| a.was.total_cmp(&b.was));
         }
     }
 
-    /// Where the node at `value` goes, if there is one.
-    fn known(&self, value: f32) -> Option<f32> {
+    /// What mirrors itself about a line in its middle, as a plus does, goes with that line: under a
+    /// line of odd width the middle is half a pixel forward, and each end rounded by itself would make
+    /// one arm longer than the other.
+    fn mirror(&mut self) {
+        let middle = self.middle;
+        let Some(to) = self.known(middle) else {
+            return;
+        };
+        if self.mirrored() {
+            for node in &mut self.nodes {
+                let away = node.was - middle;
+                node.now = to + whole(away.abs()).copysign(away);
+                node.to = node.now;
+            }
+        }
+    }
+
+    /// Are the ends of the straight lines alike on both sides of the middle?
+    fn mirrored(&self) -> bool {
+        let mut ends = self.nodes.iter().zip(self.nodes.iter().rev());
+        ends.all(|(a, b)| ((a.was + b.was) / 2.0 - self.middle).abs() < SAME)
+    }
+
+    /// The point of a star, the tip of an arrow: on the middle of an even icon it stays on the middle.
+    /// Put on a pixel it would lean to one side, for the sides are as far from the middle as they were.
+    /// Without a straight line that has its edges on this axis (not `upright`), as across a star, the
+    /// other points then stay too: put on the pixels they would only bend the drawing.
+    fn hold(&mut self, upright: bool) {
+        self.even = true;
+        let middle = self.middle;
+        let leans = |node: &Node| (node.was - middle).abs() < SAME && node.now != middle;
+        self.free = !upright && self.nodes.iter().any(leans);
+        for node in &mut self.nodes {
+            if self.free {
+                (node.now, node.to) = (node.was, node.was);
+            } else if (node.was - middle).abs() < SAME {
+                (node.now, node.to) = (middle, middle);
+            }
+        }
+    }
+
+    /// Makes place for a line `more` pixels wider than its pixels. The line keeps its outer edge sharp
+    /// and grows toward the middle of the icon. Two lines two pixels apart that grow toward each other
+    /// would leave no clear pixel between them: then all on this axis grow one way. In an even icon
+    /// these two grow away from the middle, and those outside of them too, as far as there is no room.
+    fn widen(&mut self, more: f32) {
+        /// So far apart, in pixels, two lines may grow toward each other.
+        const ROOM: f32 = 3.5;
+        if self.even {
+            if !self.free {
+                self.widen_even(more / 2.0, ROOM);
+            }
+            return;
+        }
+        let middle = self.middle;
+        let inward = |node: &Node| node.was <= middle + SAME;
+        let meet = self
+            .nodes
+            .windows(2)
+            .any(|pair| inward(&pair[0]) && !inward(&pair[1]) && pair[1].now - pair[0].now < ROOM);
+        for node in &mut self.nodes {
+            let on = meet || inward(node);
+            node.to = node.now + if on { more / 2.0 } else { -more / 2.0 };
+        }
+    }
+
+    /// [`Self::widen`] by `half` a side in an even icon: from its middle out, both sides alike.
+    fn widen_even(&mut self, half: f32, room: f32) {
+        let middle = self.middle;
+        let after = self.nodes.partition_point(|node| node.was < middle - SAME);
+        let (left, right) = self.nodes.split_at_mut(after);
+        let side = |nodes: &mut dyn Iterator<Item = &mut Node>, away: f32| {
+            // The other of the two nearest lines is as far on the other side.
+            let mut last: Option<f32> = None;
+            let mut out = true;
+            for node in nodes {
+                let gap = last.map_or(2.0 * (node.now - middle).abs(), |last| {
+                    (node.now - last).abs()
+                });
+                out &= gap < room;
+                last = Some(node.now);
+                node.to = node.now + if out { half * away } else { -half * away };
+            }
+        };
+        side(&mut left.iter_mut().rev(), -1.0);
+        let mut right = right.iter_mut().filter(|node| node.was > middle + SAME);
+        side(&mut right, 1.0);
+    }
+
+    /// The number of the node at `value`, if there is one.
+    fn find(&self, value: f32) -> Option<usize> {
         self.nodes
             .iter()
-            .find(|(was, _)| (was - value).abs() < SAME)
-            .map(|(_, now)| *now)
+            .position(|node| (node.was - value).abs() < SAME)
+    }
+
+    /// The place of the node at `value` on the pixels, if there is one.
+    fn known(&self, value: f32) -> Option<f32> {
+        self.find(value).map(|node| self.nodes[node].now)
     }
 
     /// A node goes to its place; what is between two nodes keeps its share of the way, what is
     /// outside of all of them moves with the nearest.
     fn at(&self, value: f32) -> f32 {
-        if let Some(now) = self.known(value) {
-            return now;
+        if let Some(node) = self.find(value) {
+            return self.nodes[node].to;
         }
-        let after = self.nodes.partition_point(|(was, _)| *was < value);
+        let after = self.nodes.partition_point(|node| node.was < value);
         match (
-            after.checked_sub(1).map(|k| self.nodes[k]),
+            after.checked_sub(1).map(|k| &self.nodes[k]),
             self.nodes.get(after),
         ) {
-            (Some((w0, n0)), Some(&(w1, n1))) => n0 + (value - w0) / (w1 - w0) * (n1 - n0),
-            (Some((was, now)), None) | (None, Some(&(was, now))) => value + now - was,
+            (Some(a), Some(b)) => a.to + (value - a.was) / (b.was - a.was) * (b.to - a.to),
+            (Some(node), None) | (None, Some(node)) => value + node.to - node.was,
             (None, None) => value,
         }
     }
@@ -541,6 +752,8 @@ impl Nodes<'_> {
             middle: side / 2.0,
             phase: phase(line),
             nodes: Vec::new(),
+            even: false,
+            free: false,
         };
         Self {
             x: axis(),
@@ -573,19 +786,53 @@ impl Nodes<'_> {
         }
     }
 
+    /// [`Axis::mirror`] on the axes where a line of `line` goes along the middle of the box, and
+    /// [`Self::keep_even`] on the others.
+    fn mirror(&mut self, line: &[Segment], fill: &[Segment]) {
+        for (pick, axis) in self.axes() {
+            if along(line, pick, axis.middle) {
+                axis.mirror();
+            }
+        }
+        self.keep_even(line, fill);
+    }
+
+    /// [`Axis::hold`] on the axes where `own` and `other`, the lines and the fills of the icon, are
+    /// alike on both sides of the middle, and no line goes along it.
+    fn keep_even(&mut self, own: &[Segment], other: &[Segment]) {
+        for (pick, axis) in self.axes() {
+            let middle = axis.middle;
+            let clear = |segments| !along(segments, pick, middle);
+            // One round part alone goes to the pixels its size asks for: it is even wherever it is.
+            let parts = figures(own).chain(figures(other)).count();
+            if (parts > 1 || !axis.nodes.is_empty())
+                && axis.mirrored()
+                && clear(own)
+                && clear(other)
+                && even(own, pick, middle)
+                && even(other, pick, middle)
+            {
+                axis.hold(upright(own, pick) || upright(other, pick));
+            }
+        }
+    }
+
+    /// Both axes, each with the way to read a point on it: (its place there, the other one).
+    fn axes(&mut self) -> [(Pick, &mut Axis); 2] {
+        [(|p| (p.x, p.y), &mut self.x), (|p| (p.y, p.x), &mut self.y)]
+    }
+
+    /// [`Axis::widen`] on both axes.
+    fn widen(&mut self, more: f32) {
+        self.x.widen(more);
+        self.y.widen(more);
+    }
+
     /// `segments` with their straight lines on the pixels; `line` is the width of their line, 0 for
     /// a fill.
     fn place(&self, segments: &[Segment], line: f32) -> Vec<Segment> {
         let mut out = Vec::with_capacity(segments.len());
-        let mut rest = segments;
-        while !rest.is_empty() {
-            let end = rest
-                .iter()
-                .skip(1)
-                .position(|s| matches!(s, Segment::Move(_)))
-                .map_or(rest.len(), |k| k + 1);
-            let (part, after) = rest.split_at(end);
-            rest = after;
+        for part in figures(segments) {
             if part.iter().any(|s| matches!(s, Segment::Line(_))) {
                 let to = |p: Point| Point::new(self.x.at(p.x), self.y.at(p.y));
                 out.extend(part.iter().map(|s| s.map(to)));
@@ -618,11 +865,57 @@ impl Nodes<'_> {
             });
         let centre = (low + high) / 2.0;
         let own = axis(self);
-        let on_line = own
-            .known(centre)
-            .or_else(|| self.under.and_then(|nodes| axis(nodes).known(centre)));
+        if own.even && (centre - own.middle).abs() < SAME {
+            return own.middle - centre;
+        }
+        let on_line = own.find(centre).map(|node| own.nodes[node].to).or_else(|| {
+            let under = axis(self.under?);
+            under.find(centre).map(|node| under.nodes[node].now)
+        });
         on_line.unwrap_or_else(|| own.snap(centre, phase(high - low + line))) - centre
     }
+}
+
+/// A point as (its place on an axis, its place on the other one).
+type Pick = fn(Point) -> (f32, f32);
+
+/// Does a straight line of `segments` go along `middle`?
+fn along(segments: &[Segment], pick: Pick, middle: f32) -> bool {
+    let on = |p: Option<Point>| p.is_some_and(|p| (pick(p).0 - middle).abs() < SAME);
+    segments
+        .windows(2)
+        .any(|pair| matches!(pair[1], Segment::Line(_)) && on(pair[0].end()) && on(pair[1].end()))
+}
+
+/// Does a straight line of `segments` keep one place on the axis, so that its edges are there?
+fn upright(segments: &[Segment], pick: Pick) -> bool {
+    let mut pen = None;
+    let mut start = None;
+    segments.iter().any(|s| {
+        let to = s.end().or(start);
+        let straight = matches!(s, Segment::Line(_) | Segment::Close);
+        let found = pen.zip(to).is_some_and(|(a, b)| {
+            let ((a, c), (b, d)) = (pick(a), pick(b));
+            straight && (a - b).abs() < SAME && (c - d).abs() > SAME
+        });
+        if matches!(s, Segment::Move(_)) {
+            start = to;
+        }
+        pen = to;
+        found
+    })
+}
+
+/// Is every end of a step of `segments` mirrored about `middle` by another?
+fn even(segments: &[Segment], pick: Pick, middle: f32) -> bool {
+    // Drawn by hand: a tenth of a pixel is not seen.
+    const NEAR: f32 = 0.1;
+    let ends = || segments.iter().filter_map(|s| s.end()).map(pick);
+    ends().all(|(at, across)| {
+        ends().any(|(other, beside)| {
+            (at + other - 2.0 * middle).abs() < NEAR && (across - beside).abs() < NEAR
+        })
+    })
 }
 
 /// The path `unit` times larger.
@@ -1030,23 +1323,29 @@ pub fn drop_down_in<'a, Message: 'a>(
 }
 
 /// The straight lines of `icon` at `size` points that are not on the pixels of the screen at the
-/// window's scale: an edge of a horizontal or a vertical line on a fraction of a pixel is a grey
-/// fringe. Empty when every line is sharp.
+/// window's scale: a horizontal or a vertical line with both edges on a fraction of a pixel is a grey
+/// stripe. Empty when every line has a sharp edge.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)] // The kit's tests; no semver promise.
 pub fn smeared(icon: impl Into<Icon>, size: f32) -> Vec<String> {
     let icon = icon.into();
     let drawn = Fitted::new(icon, size, crate::standard::scale());
     let mut out = Vec::new();
-    for (segments, half) in [(&drawn.line, drawn.width / 2.0), (&drawn.fill, 0.0)] {
+    // The edge of a filled outline is not seen: it lies under the middle of its own line.
+    let fill: &[Segment] = if drawn.fill == drawn.line {
+        &[]
+    } else {
+        &drawn.fill
+    };
+    for (segments, half) in [(&drawn.line[..], drawn.width / 2.0), (fill, 0.0)] {
         let (mut pen, mut start) = (Point::ORIGIN, Point::ORIGIN);
         for &segment in segments {
             let to = segment.end().unwrap_or(start);
             if matches!(segment, Segment::Line(_) | Segment::Close) {
                 let (dx, dy) = ((pen.x - to.x).abs(), (pen.y - to.y).abs());
                 for (across, along, at) in [(dx, dy, pen.x), (dy, dx, pen.y)] {
-                    let edge = at + half;
-                    if across < 1e-3 && along > 1e-3 && (edge - edge.round()).abs() > 0.01 {
+                    let off = |edge: f32| (edge - edge.round()).abs() > 0.01;
+                    if across < 1e-3 && along > 1e-3 && off(at - half) && off(at + half) {
                         out.push(format!("{}: {pen:?}–{to:?}", icon.id));
                     }
                 }
@@ -1055,6 +1354,127 @@ pub fn smeared(icon: impl Into<Icon>, size: f32) -> Vec<String> {
                 start = to;
             }
             pen = to;
+        }
+    }
+    out
+}
+
+/// The places of `icon` at 16 points and 100 % where two of its straight strokes, or a stroke and a
+/// solid piece, run side by side with no clear pixel between them: the two are one grey blot. A line
+/// is wider than its pixel by a half ([`MORE`]), so it takes a pixel and a half. A corner, where two strokes meet, is not such a place. Empty when the icon is open
+/// enough.
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)] // The kit's tests; no semver promise.
+pub fn crowded(icon: impl Into<Icon>) -> Vec<String> {
+    const LEAST: f32 = 1.5;
+    let icon = icon.into();
+    let drawn = Fitted::new(icon, LINE_AT, 1.0);
+    // Boxes of ink: every upright and level stroke, and every solid piece whole.
+    let mut ink: Vec<Rectangle> = Vec::new();
+    let half = drawn.width / 2.0;
+    let boxed = |a: Point, b: Point, half: f32| {
+        Rectangle::new(
+            Point::new(a.x.min(b.x) - half, a.y.min(b.y) - half),
+            iced::Size::new(
+                (a.x - b.x).abs() + 2.0 * half,
+                (a.y - b.y).abs() + 2.0 * half,
+            ),
+        )
+    };
+    for line in flatten(&drawn.line, Point::ORIGIN, 1.0) {
+        for pair in line.points.windows(2) {
+            let (dx, dy) = ((pair[0].x - pair[1].x).abs(), (pair[0].y - pair[1].y).abs());
+            if (dx < 1e-3) != (dy < 1e-3) && dx.max(dy) >= 2.0 {
+                ink.push(boxed(pair[0], pair[1], half));
+            }
+        }
+    }
+    for piece in flatten(&drawn.fill, Point::ORIGIN, 1.0) {
+        let span = |of: fn(&Point) -> f32| {
+            piece
+                .points
+                .iter()
+                .map(of)
+                .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)))
+        };
+        let ((left, right), (top, bottom)) = (span(|p| p.x), span(|p| p.y));
+        ink.push(boxed(Point::new(left, top), Point::new(right, bottom), 0.0));
+    }
+    let mut out = Vec::new();
+    for (k, a) in ink.iter().enumerate() {
+        for b in &ink[k + 1..] {
+            let apart = |a0: f32, a1: f32, b0: f32, b1: f32| a0.max(b0) - a1.min(b1);
+            let x = apart(a.x, a.x + a.width, b.x, b.x + b.width);
+            let y = apart(a.y, a.y + a.height, b.y, b.y + b.height);
+            let gap = x.max(y);
+            // Side by side: one behind the other on one axis, over at least a pixel on the other. A
+            // round dot does not reach the pixel, hence the slack.
+            if gap > 0.05 && gap < LEAST - 0.2 && x.min(y) <= -1.0 {
+                out.push(format!("{}: {gap:.2} px between {a:?} and {b:?}", icon.id));
+            }
+        }
+    }
+    out
+}
+
+/// How `icon` at `size` points is not alike on both sides of its middle where its drawing is: the left
+/// and the right one, the top and the bottom one. What is drawn is mirrored about a pixel or a line
+/// between two pixels, so the pixels are mirrored too. An icon with a line along its middle is left
+/// out on that axis: such a line, a pixel and a half wide, has its paler half at one side. Empty when
+/// the icon is even.
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)] // The kit's tests; no semver promise.
+pub fn lopsided(icon: impl Into<Icon>, size: f32) -> Vec<String> {
+    let icon = icon.into();
+    let drawn = Fitted::new(icon, size, crate::standard::scale());
+    let read = |d: &str| parse(d).unwrap_or_default();
+    let mut out = Vec::new();
+    // The points of the lines and those of the fills on one axis, each with its place on the other.
+    let axes: [(&str, Pick); 2] = [
+        ("left and right", |p| (p.x, p.y)),
+        ("top and bottom", |p| (p.y, p.x)),
+    ];
+    for (sides, pick) in axes {
+        let points = |line: &[Segment], fill: &[Segment]| {
+            [line, fill].map(|segments| {
+                (flatten(segments, Point::ORIGIN, 1.0).iter())
+                    .flat_map(|line| line.points.clone())
+                    .map(pick)
+                    .collect::<Vec<_>>()
+            })
+        };
+        let middle = |points: &[Vec<(f32, f32)>; 2]| {
+            let (low, high) = (points.iter().flatten())
+                .fold((f32::MAX, f32::MIN), |(low, high), &(v, _)| {
+                    (low.min(v), high.max(v))
+                });
+            (low + high) / 2.0
+        };
+        let even = |points: &[Vec<(f32, f32)>; 2], about: f32, near: f32| {
+            points.iter().all(|points| {
+                points.iter().all(|&(v, w)| {
+                    points
+                        .iter()
+                        .any(|&(a, b)| (a + v - 2.0 * about).abs() < near && (b - w).abs() < near)
+                })
+            })
+        };
+        let (line, fill) = (read(icon.shape.line), read(icon.shape.fill));
+        let source = points(&line, &fill);
+        let about = middle(&source);
+        let along = flatten(&line, Point::ORIGIN, 1.0).iter().any(|line| {
+            line.points.windows(2).any(|pair| {
+                let ((a, c), (b, d)) = (pick(pair[0]), pick(pair[1]));
+                (a - about).abs() < 0.03 && (b - about).abs() < 0.03 && (c - d).abs() > 0.03
+            })
+        });
+        if along || !even(&source, about, 0.03) {
+            continue;
+        }
+        let shown = points(&drawn.line, &drawn.fill);
+        let about = middle(&shown);
+        if !even(&shown, about, 0.02) || (2.0 * about - (2.0 * about).round()).abs() > 0.02 {
+            out.push(format!("{}: {sides} at {size}, about {about}", icon.id));
         }
     }
     out
@@ -1096,10 +1516,10 @@ mod own_tests {
     use super::*;
 
     /// Every straight line of every icon of the kit has sharp edges at the three scales of a
-    /// window, and a line is two pixels at each of them.
+    /// window, and all of them have one line: a pixel and a half at 100 and 125 %, two at 150 %.
     #[test]
     fn the_lines_of_the_kit_icons_are_on_the_pixels() {
-        for scale in [1.0, 1.25, 1.5] {
+        for (scale, line) in [(1.0, 1.5), (1.25, 1.5), (1.5, 2.0)] {
             crate::testing::update(|now| now.scale = scale);
             for icon in Icon::ALL {
                 for size in [12.0, 16.0] {
@@ -1108,13 +1528,105 @@ mod own_tests {
                 let place = Rectangle::with_size(iced::Size::new(16.0, 16.0));
                 let width = outline(icon, place).width * scale;
                 assert!(
-                    (width - 2.0).abs() < 1e-3,
+                    (width - line).abs() < 1e-3,
                     "{}: {width} px at {scale}",
                     icon.id
                 );
             }
         }
         crate::testing::update(|now| now.scale = 1.0);
+    }
+
+    /// The four arms of the plus are one arm turned, at every scale and in both sizes of an icon, and
+    /// it is as large as it was with the thick line: 11 pixels at 100 %. An arm goes from the sharp
+    /// edge of its end to the sharp pixels of the line across.
+    #[test]
+    fn the_arms_of_the_plus_are_alike() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for size in [12.0, 16.0] {
+                let plus = Fitted::new(Icon::ADD, size, scale);
+                let ends: Vec<Point> = plus.line.iter().filter_map(|s| s.end()).collect();
+                let [top, bottom, left, right] = ends[..] else {
+                    panic!("two lines");
+                };
+                let sharp = plus.width.floor();
+                let arms = [
+                    top.x - left.x,
+                    right.x - top.x + plus.width - sharp,
+                    left.y - top.y,
+                    bottom.y - left.y + plus.width - sharp,
+                ];
+                assert!(
+                    arms.iter().all(|arm| (arm - arms[0]).abs() < 1e-3),
+                    "{arms:?} at {scale}, size {size}"
+                );
+                if (scale, size) == (1.0, 16.0) {
+                    assert_eq!(arms[0] * 2.0 + sharp, 11.0);
+                }
+            }
+        }
+    }
+
+    /// What is drawn even on both sides stays so on the pixels, at the scales of a window.
+    #[test]
+    fn an_even_icon_is_even_on_the_pixels() {
+        let mut uneven = Vec::new();
+        for scale in [1.0, 1.25, 1.5] {
+            crate::testing::update(|now| now.scale = scale);
+            for icon in Icon::ALL {
+                for size in [12.0, 14.0, 16.0] {
+                    uneven.extend(
+                        lopsided(icon, size)
+                            .into_iter()
+                            .map(|said| format!("{said}, {scale}")),
+                    );
+                }
+            }
+        }
+        crate::testing::update(|now| now.scale = 1.0);
+        assert_eq!(uneven, [""; 0]);
+    }
+
+    /// The left and the right edge of every upright line of `line` at 16 points and 100 %.
+    fn uprights(line: &'static str) -> Vec<(f32, f32)> {
+        let drawn = Fitted::new(Icon::line("uprights", line), 16.0, 1.0);
+        let ends: Vec<Point> = drawn.line.iter().filter_map(|s| s.end()).collect();
+        let half = drawn.width / 2.0;
+        (ends.chunks(2))
+            .map(|line| (line[0].x - half, line[0].x + half))
+            .collect()
+    }
+
+    /// The half pixel falls inside the icon: the outer edges of a frame are on the pixels. Two bars with
+    /// no room between them for two halves grow away from each other, by the same.
+    #[test]
+    fn a_line_grows_toward_the_middle() {
+        assert_eq!(
+            uprights("M2.5 3v10M13.5 3v10"),
+            [(2.0, 3.5), (12.5, 14.0)],
+            "a frame"
+        );
+        assert_eq!(uprights("M6.5 3v10M9.5 3v10"), [(5.5, 7.0), (9.0, 10.5)]);
+        assert_eq!(
+            uprights("M2.5 3v10M6.5 3v10M9.5 3v10M13.5 3v10"),
+            [(2.0, 3.5), (5.5, 7.0), (9.0, 10.5), (12.5, 14.0)],
+            "bars in a frame"
+        );
+    }
+
+    /// There is room inside every icon of the kit.
+    #[test]
+    fn the_strokes_of_the_kit_icons_have_a_clear_pixel_between_them() {
+        for icon in Icon::ALL {
+            assert_eq!(crowded(icon), [""; 0]);
+        }
+    }
+
+    /// The check above sees what it is for: two bars a pixel apart.
+    #[test]
+    fn bars_a_pixel_apart_are_crowded() {
+        assert_eq!(crowded(Icon::line("bars", "M5.5 3v10M7.5 3v10")).len(), 1);
+        assert_eq!(crowded(Icon::line("bars", "M5.5 3v10M8.5 3v10")), [""; 0]);
     }
 
     /// An icon with its kept drawing held outside of the widget tree.
@@ -1277,10 +1789,11 @@ mod own_tests {
             let bounds = Rectangle::new(Point::new(x, x), iced::Size::new(16.0, 16.0));
             let _canvas = crate::standard::canvas_at(bounds);
             let drawn = outline(Icon::ADD, Rectangle::with_size(bounds.size()));
-            let at = (drawn.lines[0].points[0].x + x) * 1.25;
+            // The sharp edge of the stem: the half pixel more is on its other side.
+            let at = (drawn.lines[0].points[0].x + x - drawn.width / 2.0) * 1.25;
             assert!(
                 (at - at.round()).abs() < 1e-2,
-                "{x}: the stem is at pixel {at}"
+                "{x}: the edge of the stem is at pixel {at}"
             );
         }
         crate::testing::update(|now| now.scale = 1.0);

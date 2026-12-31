@@ -708,6 +708,9 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        if let Event::Mouse(event) = event {
+            crate::wheel::mouse(event);
+        }
         let state = tree.state.downcast_ref::<State>().clone();
         // What to pass to `scrollable`: events with the mouse position it should
         // see; `true` means the event is ours and the look changes.
@@ -842,12 +845,14 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
         }
         let before = tree.state.downcast_ref::<State>().offset;
         self.probe(tree, layout, renderer);
-        // The wheel scrolled the view: for a moment, knobs and sliders that slid
-        // under the mouse ignore the wheel (the latch in [`crate::wheel`]).
-        if matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }))
-            && tree.state.downcast_ref::<State>().offset != before
-        {
-            crate::wheel::view_wheeled();
+        // The wheel scrolled the view: knobs and sliders that slid under the mouse
+        // ignore the wheel until the mouse moves (the latch in [`crate::wheel`]).
+        if matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })) {
+            if tree.state.downcast_ref::<State>().offset != before {
+                crate::wheel::view_wheeled();
+            } else if cursor.is_over(layout.bounds()) {
+                crate::wheel::view_at_its_end();
+            }
         }
     }
 
@@ -1335,6 +1340,54 @@ mod tests {
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Msg::Row(2)]);
     }
 
+    /// A panel of sliders, as an inspector: the wheel begun between them scrolls the panel to its end
+    /// and past it, over a slider too and after any rest.
+    #[test]
+    fn a_slider_under_a_still_mouse_leaves_the_wheel_to_the_panel() {
+        use iced::widget::{column, container, scrollable};
+        crate::motion::freeze_now();
+        crate::wheel::unlatch();
+        crate::wheel::latch_on();
+        let rows = column((0..20).map(|n| {
+            let slider = crate::parts::controls::slider(0.0..=1.0, 0.5, move |_| Msg::Row(n))
+                .step(0.1_f32)
+                .on_release(Msg::Row(n));
+            container(slider).height(Length::Fixed(70.0)).into()
+        }));
+        let inner = scrollable(rows)
+            .on_scroll(|viewport| Msg::Scroll(viewport.absolute_offset().y))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(120.0, 100.0),
+            Element::from(vertical(inner)),
+        );
+        let to = |ui: &mut iced_test::Simulator<'_, Msg>, at: Point| {
+            ui.point_at(at);
+            let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+        };
+        let wheel = || {
+            Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -10.0 },
+            })
+        };
+        to(&mut ui, Point::new(40.0, 50.0));
+        for _ in 0..200 {
+            // The scrollable of iced keeps the wheel for 1.5 s by its own clock; `CursorLeft` ends that,
+            // as the rest does.
+            let _ = ui.simulate([wheel(), Event::Mouse(mouse::Event::CursorLeft)]);
+            crate::motion::advance(std::time::Duration::from_secs(3));
+        }
+        let still: Vec<Msg> = ui.into_messages().collect();
+        assert!(
+            still.iter().all(|sent| matches!(sent, Msg::Scroll(_))),
+            "{still:?}"
+        );
+        assert!(still.len() > 100, "the panel went to its end");
+        crate::wheel::unlatch();
+    }
+
     /// A right click over the bar column does not reach the content hidden under
     /// it; the wheel over the track and in the gap scrolls (both with `vertical`
     /// and `both`), and over the content too.
@@ -1710,6 +1763,74 @@ pub mod on_canvas {
     /// The state of the thumb in the style table.
     const fn state(near: bool) -> State {
         if near { State::Hover } else { State::Rest }
+    }
+
+    /// What a bar scrolls, in the units of the content: how long all of it is, how much of it is on the
+    /// screen, and from where. The one way from the content to the thumb and back, for the bar along
+    /// any edge of a canvas.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Scroll {
+        whole: f64,
+        seen: f64,
+        from: f64,
+    }
+
+    impl Scroll {
+        /// `None` — all of it is on the screen, there is nothing to scroll.
+        pub fn new(whole: f64, seen: f64, from: f64) -> Option<Self> {
+            (whole > seen && seen > 0.0).then(|| Self {
+                whole,
+                seen,
+                from: from.max(0.0).min(whole - seen),
+            })
+        }
+
+        /// How long the content is.
+        pub fn whole(&self) -> f64 {
+            self.whole
+        }
+
+        /// Where the thumb begins and how long it is on a track of `length` from `start`. `None` — the
+        /// track is shorter than the shortest thumb.
+        ///
+        /// Longer than [`MIN_THUMB`], the thumb is exactly what is on the screen, to the scale of the
+        /// track; at the start and at the end of the content it always is.
+        pub fn thumb(&self, start: f32, length: f32) -> Option<(f32, f32)> {
+            if length < MIN_THUMB {
+                return None;
+            }
+            let long = (length * (self.seen / self.whole) as f32)
+                .max(MIN_THUMB)
+                .min(length);
+            let done = (self.from / (self.whole - self.seen)) as f32;
+            Some((start + (length - long) * done, long))
+        }
+
+        /// How far from its beginning a press at `at` takes the thumb: where it was pressed; beside the
+        /// thumb — by its middle, which then comes under the mouse.
+        pub fn grab(&self, start: f32, length: f32, at: f32) -> f32 {
+            let Some((from, long)) = self.thumb(start, length) else {
+                return 0.0;
+            };
+            if (from..=from + long).contains(&at) {
+                at - from
+            } else {
+                long / 2.0
+            }
+        }
+
+        /// From where the content is seen when the mouse has led the thumb, taken at `grab`, to `at`.
+        pub fn led(&self, start: f32, length: f32, grab: f32, at: f32) -> f64 {
+            let Some((_, long)) = self.thumb(start, length) else {
+                return self.from;
+            };
+            let free = length - long;
+            if free <= 0.0 {
+                return 0.0;
+            }
+            let done = ((at - grab - start) / free).clamp(0.0, 1.0);
+            f64::from(done) * (self.whole - self.seen)
+        }
     }
 
     /// Which edge of the canvas the bar lies along, and where that edge is.

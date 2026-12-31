@@ -18,6 +18,8 @@ use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{Clipboard, Shell};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
+use crate::focus::{Hears, Walk};
+
 /// What a part is, in the ARIA / AccessKit vocabulary.
 #[allow(
     dead_code,
@@ -62,6 +64,22 @@ pub enum Role {
     Meter,
     /// The heading of a section or a group (`<h3>`).
     Heading,
+    /// A field for a number that also goes up and down by steps.
+    SpinButton,
+    /// Words that need attention at once (`role="alert"`).
+    Alert,
+    /// A link to another place (`<a href>`).
+    Link,
+    /// The way through the places of a program: crumbs, pages (`<nav>`).
+    Navigation,
+    /// How far something has come (`<progress>`); without a value nobody knows.
+    ProgressBar,
+    /// A picture that says something (`<img alt>`).
+    Image,
+    /// Rows that open into more rows.
+    Tree,
+    /// One row of a tree.
+    TreeItem,
 }
 
 impl Role {
@@ -76,6 +94,8 @@ impl Role {
                 | Self::TabList
                 | Self::RadioGroup
                 | Self::ListBox
+                | Self::Navigation
+                | Self::Tree
         )
     }
 
@@ -94,9 +114,11 @@ impl Role {
             | Self::Radio
             | Self::Tab
             | Self::Option
-            | Self::MenuItem => mouse::Interaction::Pointer,
+            | Self::MenuItem
+            | Self::Link
+            | Self::TreeItem => mouse::Interaction::Pointer,
             Self::Slider => mouse::Interaction::Grab,
-            Self::TextInput => mouse::Interaction::Text,
+            Self::TextInput | Self::SpinButton => mouse::Interaction::Text,
             Self::RadioGroup
             | Self::TabList
             | Self::ListBox
@@ -105,7 +127,12 @@ impl Role {
             | Self::Group
             | Self::Status
             | Self::Meter
-            | Self::Heading => mouse::Interaction::None,
+            | Self::Heading
+            | Self::Alert
+            | Self::Navigation
+            | Self::ProgressBar
+            | Self::Image
+            | Self::Tree => mouse::Interaction::None,
         }
     }
 
@@ -122,6 +149,7 @@ impl Role {
             Self::TabList => "tablist",
             Self::Slider => "slider",
             Self::TextInput => "textbox",
+            Self::SpinButton => "spinbutton",
             Self::ListBox => "listbox",
             Self::Option => "option",
             Self::Menu => "menu",
@@ -131,6 +159,13 @@ impl Role {
             Self::Status => "status",
             Self::Meter => "meter",
             Self::Heading => "heading",
+            Self::Alert => "alert",
+            Self::Link => "link",
+            Self::Navigation => "navigation",
+            Self::ProgressBar => "progressbar",
+            Self::Image => "img",
+            Self::Tree => "tree",
+            Self::TreeItem => "treeitem",
         }
     }
 }
@@ -144,6 +179,10 @@ pub struct Flags {
     pub disabled: bool,
     /// On or off: a toggle, a lamp key, a check box.
     pub pressed: Option<bool>,
+    /// On in part: a check box that stands for several (`aria-checked="mixed"`).
+    pub mixed: bool,
+    /// The value will not do (`aria-invalid`): a field the application found an error in.
+    pub invalid: bool,
     /// The chosen one of a group: tab, radio, option.
     pub selected: Option<bool>,
     /// Open or closed: a list, a menu.
@@ -151,14 +190,18 @@ pub struct Flags {
 }
 
 impl Flags {
-    /// The state in words, as MCP answers it: `disabled`, `pressed` / `not pressed`, `selected`,
-    /// `expanded` / `collapsed` — only what applies.
+    /// The state in words, as MCP answers it: `disabled`, `invalid`, `pressed` / `not pressed` / `mixed`,
+    /// `selected`, `expanded` / `collapsed` — only what applies.
     pub fn words(&self) -> Vec<&'static str> {
         let mut words = Vec::new();
         if self.disabled {
             words.push("disabled");
         }
+        if self.invalid {
+            words.push("invalid");
+        }
         match self.pressed {
+            _ if self.mixed => words.push("mixed"),
             Some(true) => words.push("pressed"),
             Some(false) => words.push("not pressed"),
             None => {}
@@ -219,6 +262,20 @@ impl Meaning {
         self
     }
 
+    /// Marks the part as on in part: it stands for several, and only some of them are on.
+    #[must_use]
+    pub fn mixed(mut self, mixed: bool) -> Self {
+        self.state.mixed = mixed;
+        self
+    }
+
+    /// Marks the value of the part as one that will not do.
+    #[must_use]
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.state.invalid = invalid;
+        self
+    }
+
     /// Marks the part as the chosen one of its group or not.
     #[must_use]
     pub fn selected(mut self, selected: bool) -> Self {
@@ -259,13 +316,50 @@ pub fn name_of_tip(tip: &str) -> &str {
 pub fn meant<'a, M: 'a>(content: impl Into<Element<'a, M>>, meaning: Meaning) -> Element<'a, M> {
     Element::new(Meant {
         content: content.into(),
-        meaning,
+        told: Told::Part(meaning),
     })
+}
+
+/// `content` that tells the walk where a scope of the keyboard begins and ends
+/// ([`crate::focus::scope`]).
+pub(crate) fn scoped<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    Element::new(Meant {
+        content,
+        told: Told::Scope,
+    })
+}
+
+/// `content` with no stops of Tab in it ([`crate::focus::unstopped`]).
+pub(crate) fn unstopped<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    Element::new(Meant {
+        content,
+        told: Told::NoStops,
+    })
+}
+
+/// An edge of a scope of the keyboard, on the walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Begin,
+    End,
+}
+
+impl Edge {
+    pub(crate) fn tell(mut self, bounds: Rectangle, operation: &mut dyn Operation) {
+        operation.custom(None, bounds, &mut self as &mut dyn Any);
+    }
+}
+
+/// What a wrapper says of its content.
+enum Told {
+    Part(Meaning),
+    Scope,
+    NoStops,
 }
 
 struct Meant<'a, M> {
     content: Element<'a, M>,
-    meaning: Meaning,
+    told: Told,
 }
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for Meant<'_, M> {
@@ -311,12 +405,27 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Meant<'_, M> {
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        if !self.meaning.name.is_empty() || self.meaning.role.holds() {
-            self.meaning.tell(layout.bounds(), operation);
+        match &mut self.told {
+            Told::Part(meaning) if !meaning.name.is_empty() || meaning.role.holds() => {
+                meaning.tell(layout.bounds(), operation);
+            }
+            Told::Part(_) => {}
+            Told::NoStops => {
+                return self.content.as_widget_mut().operate(
+                    tree,
+                    layout,
+                    renderer,
+                    &mut Walk(operation, Hears::None),
+                );
+            }
+            Told::Scope => Edge::Begin.tell(layout.bounds(), operation),
         }
         self.content
             .as_widget_mut()
             .operate(tree, layout, renderer, operation);
+        if matches!(self.told, Told::Scope) {
+            Edge::End.tell(layout.bounds(), operation);
+        }
     }
 
     fn update(
@@ -349,10 +458,14 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Meant<'_, M> {
             .content
             .as_widget()
             .mouse_interaction(tree, layout, cursor, viewport, renderer);
-        if own != mouse::Interaction::None || !cursor.is_over(layout.bounds()) {
-            return own;
+        match &self.told {
+            Told::Part(meaning)
+                if own == mouse::Interaction::None && cursor.is_over(layout.bounds()) =>
+            {
+                meaning.role.cursor(meaning.state.disabled)
+            }
+            _ => own,
         }
-        self.meaning.role.cursor(self.meaning.state.disabled)
     }
 
     fn draw(

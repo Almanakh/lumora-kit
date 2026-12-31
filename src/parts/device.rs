@@ -33,7 +33,7 @@ use crate::parts::fold::{added, drawer};
 use crate::parts::key::key;
 use crate::parts::lamp::{self, Lamp};
 use crate::parts::list_row;
-use crate::parts::menu::{self, Entry};
+use crate::parts::menu::{self, Entry, Later};
 use crate::parts::{card, more};
 use crate::standard::scale::{SPACE_1, SPACE_2, SPACE_4, SPACE_7};
 use crate::state::{self, Status};
@@ -107,7 +107,7 @@ pub struct Device<'a, M> {
     under: Option<Element<'a, M>>,
     on_level: Option<Box<dyn Fn(Level) -> M + 'a>>,
     on_remove: Option<M>,
-    menu: Vec<Entry<M>>,
+    menu: Option<Later<'a, M>>,
     away: bool,
     status: Option<Status>,
 }
@@ -129,7 +129,7 @@ pub fn device<'a, M>(name: impl Into<Cow<'a, str>>, level: Level) -> Device<'a, 
         under: None,
         on_level: None,
         on_remove: None,
-        menu: Vec::new(),
+        menu: None,
         away: false,
         status: None,
     }
@@ -256,9 +256,22 @@ impl<'a, M> Device<'a, M> {
 
     /// The menu of the right button on the head.
     #[must_use]
-    pub fn menu(self, entries: Vec<Entry<M>>) -> Self {
+    pub fn menu(self, entries: Vec<Entry<M>>) -> Self
+    where
+        M: 'a,
+    {
+        if entries.is_empty() {
+            return Self { menu: None, ..self };
+        }
+        self.menu_later(move || entries)
+    }
+
+    /// [`Self::menu`] whose entries `make` gives when it opens: a long one costs nothing while it
+    /// is closed.
+    #[must_use]
+    pub fn menu_later(self, make: impl FnOnce() -> Vec<Entry<M>> + 'a) -> Self {
         Self {
-            menu: entries,
+            menu: Some(Box::new(make)),
             ..self
         }
     }
@@ -424,10 +437,9 @@ impl<'a, M: Clone + 'a> From<Device<'a, M>> for Element<'a, M> {
             Element::from(head),
             Meaning::new(Role::Button, device.name.into_owned()).expanded(open),
         );
-        let head: Element<'a, M> = if device.menu.is_empty() {
-            head
-        } else {
-            menu::context_entries(head, device.menu).into()
+        let head: Element<'a, M> = match device.menu {
+            Some(make) => menu::context_later(head, make).into(),
+            None => head,
         };
         let head = crate::outset::sideways(head, CARD_PAD);
 

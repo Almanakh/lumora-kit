@@ -4,11 +4,11 @@
 //! colours in one place instead of restyling in every panel.
 
 use iced::widget::button::{self, Status, Style};
-use iced::{Background, Border, Color, Element, Theme};
+use iced::{Background, Border, Color, Element, Padding, Theme};
 
 pub use crate::outset::sideways;
 use crate::state::Tone;
-use crate::theme;
+use crate::{focus, theme};
 
 /// A link: no background; colour `TEXT`, `TEXT_FAINT` when disabled. Always underlined
 /// (words from [`words`]), under the mouse only the pointer changes to a hand, with no
@@ -85,13 +85,15 @@ pub(crate) fn bare_button_on_row<'a, M: Clone + 'a>(
     on_press: M,
     fill: fn() -> Color,
 ) -> Element<'a, M> {
+    let button = crate::transition::watch(
+        button::Button::new(content)
+            .padding(BARE_PAD)
+            .style(move |_, status| bare_in(fill(), settled(status, true)))
+            .on_press(on_press.clone()),
+    );
+    let corner = crate::standard::LIST_ROW.live_r();
     crate::outset::outset(
-        crate::transition::watch(
-            button::Button::new(content)
-                .padding(BARE_PAD)
-                .style(move |_, status| bare_in(fill(), settled(status, true)))
-                .on_press(on_press),
-        ),
+        focus::quiet(button, Some(on_press), corner, Padding::ZERO),
         BARE_PAD,
     )
 }
@@ -149,7 +151,7 @@ pub fn chip<'a, M: Clone + 'a>(
     tone: Tone,
     on_press: M,
 ) -> Element<'a, M> {
-    crate::transition::watch(chip_button(content, tone, on_press))
+    chip_stop(chip_button(content, tone, on_press.clone()), on_press)
 }
 
 /// A chip button of a given height (for example 16 in a status bar of 20), the tag
@@ -161,11 +163,17 @@ pub fn chip_at<'a, M: Clone + 'a>(
     height: f32,
 ) -> Element<'a, M> {
     let content = iced::widget::container(content).center_y(iced::Length::Fill);
-    crate::transition::watch(
-        chip_button(content, tone, on_press)
-            .padding([0, 6])
-            .height(height),
-    )
+    let button = chip_button(content, tone, on_press.clone())
+        .padding([0, 6])
+        .height(height);
+    chip_stop(button, on_press)
+}
+
+/// The button of a chip as a stop of Tab.
+fn chip_stop<'a, M: Clone + 'a>(button: button::Button<'a, M>, on_press: M) -> Element<'a, M> {
+    let corner = crate::standard::CHIP.live_r();
+    let button = crate::transition::watch(button);
+    focus::quiet(button, Some(on_press), corner, Padding::ZERO)
 }
 
 fn chip_button<'a, M: Clone + 'a>(
@@ -202,11 +210,11 @@ pub fn link_maybe<'a, M: Clone + 'a>(
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let live = on_press.is_some();
-    button::Button::new(words(label, size, live))
+    let button = button::Button::new(words(label, size, live))
         .padding(0)
         .style(move |theme, status| link(theme, settled(status, live)))
-        .on_press_maybe(on_press)
-        .into()
+        .on_press_maybe(on_press.clone());
+    ringed(button, on_press)
 }
 
 /// A link button: words from [`words`], a click sends `on_press`.
@@ -217,14 +225,31 @@ pub fn link_button<'a, M: Clone + 'a>(label: &str, size: f32, on_press: M) -> El
 
 /// A link inside a line of text: underlined words of the same look, a click sends `on_press`.
 pub fn inline<'a, M: Clone + 'static>(label: String, size: f32, on_press: M) -> Element<'a, M> {
-    iced::widget::rich_text([iced::widget::span(label)
+    let words = iced::widget::rich_text([iced::widget::span(label)
         .underline(true)
         .color(theme::text())
-        .link(on_press)])
+        .link(on_press.clone())])
     .on_link_click(std::convert::identity)
     .size(size)
-    .wrapping(iced::widget::text::Wrapping::None)
-    .into()
+    .wrapping(iced::widget::text::Wrapping::None);
+    ringed(words, Some(on_press))
+}
+
+/// Around the words of a link the ring keeps off the letters: they have no field of their own.
+pub(super) const RING_ROOM: Padding = Padding {
+    top: 0.0,
+    right: crate::standard::scale::SPACE_0_5,
+    bottom: 0.0,
+    left: crate::standard::scale::SPACE_0_5,
+};
+
+/// The words `content` of a link as a stop of Tab.
+pub(super) fn ringed<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let corner = crate::standard::Radius::Mark.live();
+    focus::quiet(content, on_press, corner, RING_ROOM)
 }
 
 /// A news chip (for example "Updated to 2.0 · What's new ›" in a status bar): the plate of a
@@ -233,7 +258,7 @@ pub fn inline<'a, M: Clone + 'static>(label: String, size: f32, on_press: M) -> 
 /// alarm nor "all is well".
 pub fn news<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>, on_press: M) -> Element<'a, M> {
     let (on, ink) = crate::scheme::with(|look| (look.materials.on, look.materials.t1));
-    crate::transition::watch(
+    chip_stop(
         button::Button::new(content)
             .padding([2, 8])
             .style(move |_: &Theme, status| {
@@ -251,7 +276,8 @@ pub fn news<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>, on_press: M) 
                     ..Style::default()
                 })
             })
-            .on_press(on_press),
+            .on_press(on_press.clone()),
+        on_press,
     )
 }
 

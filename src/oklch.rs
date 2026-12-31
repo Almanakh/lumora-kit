@@ -32,7 +32,7 @@ pub struct Lch {
     pub h: f32,
 }
 
-fn to_linear(channel: f32) -> f32 {
+pub(crate) fn to_linear(channel: f32) -> f32 {
     if channel <= 0.040_45 {
         channel / 12.92
     } else {
@@ -40,7 +40,7 @@ fn to_linear(channel: f32) -> f32 {
     }
 }
 
-fn from_linear(channel: f32) -> f32 {
+pub(crate) fn from_linear(channel: f32) -> f32 {
     if channel <= 0.003_130_8 {
         channel * 12.92
     } else {
@@ -62,7 +62,7 @@ pub fn lab(color: Color) -> Lab {
 }
 
 /// Linear sRGB of an OKLab colour, unclamped: a channel out of 0…1 means out of gamut.
-fn linear_of(lab: Lab) -> [f32; 3] {
+pub(crate) fn linear_of(lab: Lab) -> [f32; 3] {
     let l = (lab.l + 0.396_337_78 * lab.a + 0.215_803_76 * lab.b).powi(3);
     let m = (lab.l - 0.105_561_346 * lab.a - 0.063_854_17 * lab.b).powi(3);
     let s = (lab.l - 0.089_484_18 * lab.a - 1.291_485_5 * lab.b).powi(3);
@@ -125,7 +125,7 @@ fn lch_of(lab: Lab) -> Lch {
     }
 }
 
-fn lab_of(lch: Lch) -> Lab {
+pub(crate) fn lab_of(lch: Lch) -> Lab {
     Lab {
         l: lch.l,
         a: lch.c * lch.h.cos(),

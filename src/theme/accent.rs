@@ -71,6 +71,29 @@ pub fn to_hsl(c: Color) -> (f32, f32, f32) {
     (h / 6.0, s, l)
 }
 
+/// (Hue, saturation, brightness) to a colour; all in 0..1. Brightness is what a colour picker goes by:
+/// at 1 the hue is at its fullest, not white.
+pub fn from_hsv(h: f32, s: f32, v: f32) -> Color {
+    let l = v * (1.0 - s / 2.0);
+    let share = l.min(1.0 - l);
+    let colour = from_hsl(h, if share > 0.0 { (v - l) / share } else { 0.0 }, l);
+    // A channel past its end by a rounding is not a colour for a renderer.
+    Color {
+        r: colour.r.clamp(0.0, 1.0),
+        g: colour.g.clamp(0.0, 1.0),
+        b: colour.b.clamp(0.0, 1.0),
+        ..colour
+    }
+}
+
+/// A colour to (hue, saturation, brightness). A grey has no hue, and black no saturation: both are 0
+/// there, so a place that moves in these three keeps them itself.
+pub fn to_hsv(c: Color) -> (f32, f32, f32) {
+    let v = c.r.max(c.g).max(c.b);
+    let d = v - c.r.min(c.g).min(c.b);
+    (to_hsl(c).0, if v > 0.0 { d / v } else { 0.0 }, v)
+}
+
 /// WCAG contrast of two colours.
 pub fn contrast(a: Color, b: Color) -> f32 {
     let light = |c: Color| {

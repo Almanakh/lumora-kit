@@ -24,10 +24,10 @@ use iced::{
 };
 
 use super::{GAP, Toggle};
-use crate::motion;
 use crate::parts::chevron;
 use crate::standard::{self, scale};
 use crate::unfold::{self, ANSWER, Growth, Queue, Spring, Stage, Tween};
+use crate::{chosen, focus, motion};
 
 /// What a drawer is a part of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +222,8 @@ struct State {
     alt: bool,
     /// The room seen under the head at the last frame, points.
     room: f32,
+    /// Its arrow is a stop of Tab.
+    stop: focus::State,
 }
 
 impl State {
@@ -236,6 +238,7 @@ impl State {
             clicked: None,
             alt: false,
             room: f32::INFINITY,
+            stop: focus::State::default(),
         }
     }
 
@@ -520,7 +523,11 @@ impl<M> Widget<M, Theme, Renderer> for Drawer<'_, M> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let plan = tree.state.downcast_ref::<State>().plan;
+        let state = tree.state.downcast_mut::<State>();
+        let plan = state.plan;
+        if let Some(head) = (layout.children().next()).filter(|_| self.on_toggle.is_some()) {
+            state.stop.tell(arrow(head.bounds()), operation);
+        }
         operation.traverse(&mut |operation| {
             for (at, ((child, layout), tree)) in self
                 .children
@@ -589,9 +596,23 @@ impl<M> Widget<M, Theme, Renderer> for Drawer<'_, M> {
         let Some(head) = children.next() else {
             return;
         };
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
-            && let Some(on_toggle) = &self.on_toggle
-            && cursor.is_over(arrow(head.bounds()))
+        let mouse = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        );
+        let key = state.stop.pressed(event);
+        // A key on the head is the hand too.
+        let pressed = key
+            || (focus::enter(event)
+                && focus::has_quiet(|operation| {
+                    let tree = &mut tree.children[0];
+                    (self.children[0].as_widget_mut()).operate(tree, head, renderer, operation);
+                }));
+        if pressed && !alt {
+            state.clicked = Some(motion::now());
+        }
+        if let Some(on_toggle) = &self.on_toggle
+            && (key || (mouse && cursor.is_over(arrow(head.bounds()))))
         {
             shell.publish(on_toggle(Toggle {
                 open: plan.shown == 0,
@@ -686,16 +707,21 @@ impl<M> Widget<M, Theme, Renderer> for Drawer<'_, M> {
         let Some(head) = children.next() else {
             return;
         };
+        let state = tree.state.downcast_ref::<State>();
+        let cell = arrow(head.bounds());
+        let side = chevron::CELL + scale::SPACE_1;
+        let plate = Rectangle::new(
+            Point::new(cell.center_x() - side / 2.0, cell.center_y() - side / 2.0),
+            Size::new(side, side),
+        );
+        if state.stop.ring() {
+            chosen::paint_focus_ring(renderer, plate, standard::Radius::Control.live());
+        }
         // Under the mouse the arrow gets the hover plate of a key: it is the one place that folds.
-        if self.on_toggle.is_some() && cursor.is_over(arrow(head.bounds())) {
-            let cell = arrow(head.bounds());
-            let side = chevron::CELL + scale::SPACE_1;
+        if self.on_toggle.is_some() && cursor.is_over(cell) {
             renderer.fill_quad(
                 renderer::Quad {
-                    bounds: Rectangle::new(
-                        Point::new(cell.center_x() - side / 2.0, cell.center_y() - side / 2.0),
-                        Size::new(side, side),
-                    ),
+                    bounds: plate,
                     border: iced::Border {
                         radius: standard::Radius::Control.live().into(),
                         ..iced::Border::default()
@@ -705,7 +731,6 @@ impl<M> Widget<M, Theme, Renderer> for Drawer<'_, M> {
                 crate::theme::control_hover(),
             );
         }
-        let state = tree.state.downcast_ref::<State>();
         if self.of == Of::List && !state.moving {
             // At rest nothing of it is cut: a card has a shadow, a row a ring.
             if let Some(body) = children.next() {

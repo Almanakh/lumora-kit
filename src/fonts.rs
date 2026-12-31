@@ -69,8 +69,8 @@ mod tests {
     use crate::scheme::{self, Look, Options, Palette};
     use crate::testing;
 
-    /// A second face beside the font of the tests: every digit and letter is as wide as another.
-    const OTHER: Font = Font::MONOSPACE;
+    /// A second face beside the font of the tests.
+    const OTHER: Font = testing::fonts::MONO;
 
     fn wear(fonts: Fonts) {
         let palette = Palette {

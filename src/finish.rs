@@ -285,6 +285,56 @@ pub fn room(look: &Look, plate: impl Into<Plate>) -> Overflow {
     }
 }
 
+/// Shadows of an application's own box: `falls` around it or cut into it, as they are laid down, in
+/// the order of the code. Their caller keeps a layer of its own over them ([`lifted`]).
+pub(crate) fn cast(
+    renderer: &mut iced::Renderer,
+    bounds: Rectangle,
+    radius: f32,
+    falls: &[Shadow],
+) {
+    lumora_fx::shadow::draw(renderer, bounds, radius, falls, crate::standard::scale());
+}
+
+/// The square of a hue: every saturation across, every brightness up. The two grounds over one
+/// another are the whole of it: white to the hue across, then nothing to black down.
+pub(crate) fn shades(hue: f32) -> [Background; 2] {
+    let ground = |angle, from, to| {
+        Background::from(
+            iced::gradient::Linear::new(iced::Degrees(angle))
+                .add_stop(0.0, from)
+                .add_stop(1.0, to),
+        )
+    };
+    let full = crate::theme::accent::from_hsv(hue, 1.0, 1.0);
+    [
+        ground(90.0, Color::WHITE, full),
+        ground(180.0, Color::TRANSPARENT, Color::BLACK),
+    ]
+}
+
+/// A mark that is seen on any colour: its ink and the thin line around it.
+pub(crate) fn mark_on_any() -> [Color; 2] {
+    [Color::WHITE, Color::BLACK.scale_alpha(0.4)]
+}
+
+/// Puts the panel half over what is drawn in `bounds`: a picture or a part of many colours that is
+/// switched off, as [`state::disabled`](crate::state::disabled) is for one colour.
+pub(crate) fn veil(renderer: &mut iced::Renderer, bounds: Rectangle, radius: f32) {
+    let quad = Quad {
+        bounds,
+        border: iced::border::rounded(radius),
+        ..Quad::default()
+    };
+    let panel = crate::theme::panel();
+    renderer.fill_quad(quad, panel.scale_alpha(crate::state::DISABLED_SHARE));
+}
+
+/// How far `falls` reach past their box.
+pub(crate) fn spread(falls: &[Shadow]) -> Overflow {
+    lumora_fx::shadow::outsets(falls)
+}
+
 /// Draws shadow layers around the box `bounds` with corner `radius` — baked, in the CSS model.
 /// The one way to put a soft shadow or glow on the screen; surfaces use it for their drops.
 pub fn shadows(renderer: &mut iced::Renderer, bounds: Rectangle, radius: f32, layers: &[Shadow]) {
@@ -482,6 +532,16 @@ impl Shadows {
     }
 }
 
+/// The colour a layer of a shadow names, in the colours of `look`.
+pub(crate) fn shadow_ink(look: &Look, color: crate::standard::ShadowColor) -> Color {
+    use crate::standard::ShadowColor;
+    match color {
+        ShadowColor::Black(share) => Color::BLACK.scale_alpha(share * crate::theme::shade()),
+        ShadowColor::IslandShade => look.materials.island_shade,
+        ShadowColor::Glow(share) => look.materials.on_glow.scale_alpha(share),
+    }
+}
+
 /// How far the shadow `layer` in `color` reaches past the box it falls from.
 pub(crate) fn reach(layer: &crate::standard::ShadowLayer, color: Color) -> Overflow {
     lumora_fx::shadow::outsets(&[Shadow {
@@ -559,6 +619,11 @@ impl Drawn {
     /// Its shadows outside the box.
     pub(crate) fn falls(&self) -> &[Shadow] {
         self.outer.as_slice()
+    }
+
+    /// Its shadows inside the box.
+    pub(crate) fn sinks(&self) -> &[Shadow] {
+        self.inner.as_slice()
     }
 
     /// Its light from a corner, as a surface with a material takes it.

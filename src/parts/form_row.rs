@@ -24,6 +24,8 @@ pub struct FormRow<'a, M> {
     note: Option<Cow<'a, str>>,
     label_width: f32,
     disabled: bool,
+    required: bool,
+    stacked: bool,
 }
 
 /// A row that names `control` with `label`.
@@ -37,6 +39,8 @@ pub fn form_row<'a, M>(
         note: None,
         label_width: standard::live::form_label_w(),
         disabled: false,
+        required: false,
+        stacked: false,
     }
 }
 
@@ -59,7 +63,24 @@ impl<'a, M> FormRow<'a, M> {
         self.disabled = disabled;
         self
     }
+
+    /// It must be given (`required`): a mark after the name. Whether it is given and what to say
+    /// when it is not is the application's: [`Field::invalid`](crate::parts::field::Field::invalid).
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// The name over the control rather than beside it: a form in a narrow panel, a field as wide
+    /// as the form. The same call for all rows of a form.
+    pub fn stacked(mut self) -> Self {
+        self.stacked = true;
+        self
+    }
 }
+
+/// The mark of a row that must be given.
+const REQUIRED: &str = "*";
 
 /// The colour of the name of a row. A disabled one fades as a disabled key does, by its own
 /// opacity (`opacity` of a `:disabled` part): the row does not know what it lies on — the panel,
@@ -75,35 +96,51 @@ fn name_colour(disabled: bool) -> Color {
 impl<'a, M: 'a> From<FormRow<'a, M>> for Element<'a, M> {
     fn from(part: FormRow<'a, M>) -> Self {
         let colour = name_colour(part.disabled);
-        let name: Element<'a, M> = crate::text::label(
-            part.label.to_string(),
-            crate::standard::text(crate::standard::scale::TEXT_SM),
-        )
-        .color(colour)
-        .into();
-        // The row's height at the least (`min-height`): a control taller than it (a field of
-        // several lines, a list) makes the row taller rather than being cut.
-        let line = row![
-            container(name)
-                .width(Length::Fixed(part.label_width))
-                .height(Length::Fixed(FORM_ROW.live().height))
-                .center_y(Length::Fixed(FORM_ROW.live().height)),
-            part.control
-        ]
-        .spacing(FORM_ROW.live().gap)
-        .align_y(Alignment::Center);
-        let mut lines = column![line];
-        if let Some(note) = part.note {
-            lines = lines.push(
+        let size = crate::standard::text(crate::standard::scale::TEXT_SM);
+        let name: Element<'a, M> = crate::text::label(part.label.to_string(), size)
+            .color(colour)
+            .into();
+        let name = if part.required {
+            let mark = theme::danger_words();
+            let mark = text(REQUIRED).size(size).color(if part.disabled {
+                crate::light::faded(mark)
+            } else {
+                mark
+            });
+            row![name, mark].spacing(standard::scale::SPACE_0_5).into()
+        } else {
+            name
+        };
+        let row = FORM_ROW.live();
+        let mut lines = if part.stacked {
+            column![name, part.control].spacing(standard::scale::SPACE_1)
+        } else {
+            // The row's height at the least (`min-height`): a control taller than it (a field of
+            // several lines, a list) makes the row taller rather than being cut.
+            column![
                 row![
-                    Space::new().width(Length::Fixed(part.label_width)),
-                    text(note)
-                        .size(crate::standard::text(crate::standard::scale::TEXT_SM))
-                        .color(theme::text_dim())
-                        .width(Length::Fill)
+                    container(name)
+                        .width(Length::Fixed(part.label_width))
+                        .height(Length::Fixed(row.height))
+                        .center_y(Length::Fixed(row.height)),
+                    part.control
                 ]
-                .spacing(FORM_ROW.live().gap),
-            );
+                .spacing(row.gap)
+                .align_y(Alignment::Center)
+            ]
+        };
+        if let Some(note) = part.note {
+            let note = text(note)
+                .size(size)
+                .color(theme::text_dim())
+                .width(Length::Fill);
+            lines = lines.push(if part.stacked {
+                Element::from(note)
+            } else {
+                row![Space::new().width(Length::Fixed(part.label_width)), note]
+                    .spacing(row.gap)
+                    .into()
+            });
         }
         let raw = meant(lines, Meaning::new(Role::Group, part.label.into_owned()));
         #[cfg(feature = "inspect")]
@@ -208,6 +245,17 @@ mod tests {
         let tall = laid(form_row("Notes", Space::new().width(80).height(70)));
         assert_eq!(tall.size().height, 70.0);
         assert_eq!(laid(row_of("Name")).size().height, FORM_ROW.live().height);
+    }
+
+    /// The name of a stacked row stands over the control, which starts at the left edge.
+    #[test]
+    fn the_name_of_a_stacked_row_is_over_the_control() {
+        let node = laid(row_of("Name").stacked().required(true));
+        let [name, control] = node.children() else {
+            panic!("a name and a control");
+        };
+        assert_eq!(control.bounds().x, 0.0);
+        assert!(control.bounds().y >= name.bounds().height);
     }
 
     #[test]

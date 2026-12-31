@@ -154,6 +154,7 @@ impl<M> Widget<M, Theme, Renderer> for Spinner {
         let bounds = layout.bounds();
         let side = bounds.width.min(bounds.height);
         let grid = side / 16.0;
+        let scale = crate::standard::scale();
         let from = self.at.unwrap_or_else(Self::turn) * std::f32::consts::TAU;
         let mut frame = Frame::new(renderer, bounds.size());
         let arc = Path::new(|builder| {
@@ -166,7 +167,11 @@ impl<M> Widget<M, Theme, Renderer> for Spinner {
         });
         frame.stroke(
             &arc,
-            crate::icon::line_stroke(quiet(), crate::icon::LINE * grid),
+            crate::icon::line_stroke(
+                quiet(),
+                crate::icon::full_line(crate::icon::line_of(crate::icon::LINE * grid * scale))
+                    / scale,
+            ),
         );
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(frame.into_geometry());

@@ -242,3 +242,18 @@ fn the_arrow_turns_with_the_panel() {
     let anew = shot(&mut Film::new(ROOM, 1.0), Slide::still(true));
     assert_eq!(open, anew, "the first frame is the last one");
 }
+
+/// With the keyboard on, a key is a stop, it is drawn when it has the focus, and Enter presses it.
+#[test]
+fn the_keyboard_presses_a_key() {
+    use iced::keyboard::key::Named;
+    let away = Point::new(700.0, 100.0);
+    let tab = || touch::key(away, Named::Tab);
+    let enter = || touch::key(away, Named::Enter);
+    let page = || crate::focus::keyboard(keyed(body()));
+    assert_eq!(
+        touch::run(page(), ROOM, &[tab(), enter(), tab(), enter()]),
+        [Said::Left, Said::Right]
+    );
+    assert_eq!(touch::run(keyed(body()), ROOM, &[tab(), enter()]), []);
+}

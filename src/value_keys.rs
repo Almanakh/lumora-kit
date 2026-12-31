@@ -16,6 +16,8 @@ use iced::keyboard::{self, Key, key::Named};
 
 /// Step of one key press, the same as for the wheel (`knob`, `slider`: 2% of the travel).
 pub const STEP: f32 = 0.02;
+/// How much of a step a fine one is, by a key with Shift and by the wheel with Alt.
+pub(crate) const FINE: f32 = 0.1;
 
 /// Focus and keys of a part with a value from 0 to 1.
 #[derive(Debug, Default, Clone, Copy)]
@@ -74,12 +76,24 @@ impl Keys {
 
     /// Handles key `event` for `value` with default `default`.
     pub fn key(&mut self, event: &Event, value: f32, default: f32) -> Act {
+        self.key_by(event, value, default, |steps| value + STEP * steps)
+    }
+
+    /// [`Keys::key`] of a part with steps of its own: `step` is where so many of them lead from the value,
+    /// 1 for an arrow and 0.1 for a fine one, negative downward.
+    pub(crate) fn key_by(
+        &mut self,
+        event: &Event,
+        value: f32,
+        default: f32,
+        step: impl Fn(f32) -> f32,
+    ) -> Act {
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) if self.focused => {
-                let step = if modifiers.shift() { STEP / 10.0 } else { STEP };
+                let size = if modifiers.shift() { FINE } else { 1.0 };
                 let next = match key {
-                    Key::Named(Named::ArrowRight | Named::ArrowUp) => value + step,
-                    Key::Named(Named::ArrowLeft | Named::ArrowDown) => value - step,
+                    Key::Named(Named::ArrowRight | Named::ArrowUp) => step(size),
+                    Key::Named(Named::ArrowLeft | Named::ArrowDown) => step(-size),
                     Key::Named(Named::Home) => default,
                     Key::Named(Named::Escape) => {
                         self.focused = false;
@@ -115,6 +129,22 @@ impl Keys {
             }
             _ => Act::Pass,
         }
+    }
+
+    /// `event` is Home and the part says its own words for the default: the action is whole at once, and
+    /// the release of the key ends nothing.
+    pub(crate) fn took_home(&mut self, event: &Event) -> bool {
+        let home = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Home),
+                ..
+            })
+        );
+        if home {
+            self.held = false;
+        }
+        home
     }
 
     /// A left click: on the part it focuses without a ring, elsewhere it removes focus. `true` means

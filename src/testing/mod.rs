@@ -1,8 +1,9 @@
 //! Tests of an application built on the kit, without a window (feature `testing`): the frame of a
 //! view ([`program`], [`pixels`]), the look to draw it in ([`Choice`], [`update`]), frozen clocks
 //! ([`freeze`], [`advance`]), a mouse ([`touch`]), the parts found by their meaning ([`find`],
-//! [`parts`]) and frames compared with reference pictures ([`golden`]). They draw on the kit's neutral samples (dark and light) with the font iced ships when
-//! its `fira-sans` feature is on, so a frame is the same on every machine; the choice of look
+//! [`parts`]) and frames compared with reference pictures ([`golden`]). They draw on the kit's neutral
+//! samples (dark and light) with the font iced ships when its `fira-sans` feature is on and the bold
+//! weight of it that this module brings, so a frame is the same on every machine; the choice of look
 //! mirrors what an application does: a sample, options, `scheme::set`. This module is stable inside
 //! 0.1.x; the other hooks that the feature turns on are hidden from the docs and carry no promise.
 
@@ -27,6 +28,7 @@ use crate::theme::{self, LightMode, accent::Rgb};
 #[cfg(test)]
 pub(crate) mod catalog;
 mod film;
+pub(crate) mod fonts;
 pub mod golden;
 pub mod touch;
 
@@ -36,7 +38,8 @@ pub use crate::meaning::find;
 pub use crate::motion::{advance, freeze, freeze_now};
 pub use crate::scheme::{DEFAULT_GLOW, DEFAULT_RECEDE, Look, with};
 
-/// The font of the tests: the one iced embeds with its `fira-sans` feature.
+/// The font of the tests: the one iced embeds with its `fira-sans` feature. Its bold weight is loaded
+/// with the first [`Theme::palette`].
 #[allow(
     clippy::disallowed_methods,
     reason = "the tests name the one font they draw with"
@@ -62,6 +65,7 @@ impl Theme {
     /// The sample with the test font in every role. In the kit's own tests it also has the colours
     /// of the catalog as variables of the application; elsewhere it has none.
     pub fn palette(self) -> Palette {
+        fonts::load();
         let base = match self {
             Theme::Dark => Palette::dark(),
             Theme::Light => Palette::light(),

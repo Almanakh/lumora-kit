@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 /// What the crate may depend on.
 /// `iced_test` is optional: it finds parts in a window without a window, for tests of applications.
-const ALLOWED: [&str; 3] = ["iced", "lumora-fx", "iced_test"];
+/// `taffy` is optional too: the rules of flex and grid, which draw nothing.
+const ALLOWED: [&str; 4] = ["iced", "lumora-fx", "iced_test", "taffy"];
 
 /// Internal names that must not appear anywhere in the folder: whole words, in any case. The last
 /// two are people of the project: a comment gives the reason, not who asked for it.
@@ -101,7 +102,8 @@ fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{052F}')
 }
 
-/// Every text file of the crate folder, build output aside.
+/// Every text file of the crate folder, build output aside, and the licences of the fonts: their words
+/// are not ours to choose.
 fn text_files(dir: &Path, found: &mut Vec<(PathBuf, String)>) {
     for entry in std::fs::read_dir(dir).expect("crate folder").flatten() {
         let path = entry.path();
@@ -109,6 +111,8 @@ fn text_files(dir: &Path, found: &mut Vec<(PathBuf, String)>) {
             if !matches!(entry.file_name().to_str(), Some("target" | ".git")) {
                 text_files(&path, found);
             }
+        } else if path.to_string_lossy().ends_with("-LICENSE.txt") {
+            continue;
         } else if let Ok(text) = std::fs::read_to_string(&path) {
             // Binary files (the screenshot) are not valid UTF-8 and are skipped.
             found.push((path, text));
@@ -165,7 +169,7 @@ fn depends_only_on_iced_and_lumora_fx() {
         .collect();
     assert!(
         strays.is_empty(),
-        "only iced, lumora-fx and iced_test are allowed, but Cargo.toml also has {strays:?}"
+        "only iced, lumora-fx, iced_test and taffy are allowed, but Cargo.toml also has {strays:?}"
     );
 }
 

@@ -12,15 +12,22 @@ use lumora_kit::scheme::{AppColors, Options, Palette, Shape};
 use lumora_kit::theme::palette::{Materials, Tokens};
 
 /// What stays closed, and why.
-const CLOSED: [(&str, &[&str]); 3] = [
+const CLOSED: [(&str, &[&str]); 4] = [
     (
-        "Whole as it is: the sides, the ends, the two orders, a point, a colour.",
+        "Written as `Words { first, ..Words::ENGLISH }`: a new field has a value there already.",
+        &["date.rs:Words", "parts/color_picker.rs:Words"],
+    ),
+    (
+        "Whole as it is: the sides, the ends, the two orders, a point, a colour,
+         the days of a week.",
         &[
             "canvas/sheets.rs:Sheet",
+            "date.rs:Weekday",
             "icon.rs:Segment",
             "layer.rs:Align",
             "layer.rs:Side",
             "oklch.rs:Lab",
+            "parts/frame.rs:At",
             "oklch.rs:Lch",
             "parts/chevron.rs:Edge",
             "parts/chevron.rs:Way",

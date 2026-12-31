@@ -23,10 +23,10 @@ iced gives you layout, events and plain widgets. This crate gives you the parts 
 ```toml
 [dependencies]
 iced = "0.14"
-lumora-kit = "0.1"
+lumora-kit = "0.2"
 ```
 
-Rust 1.88 or newer. The kit follows iced: 0.1 is for iced 0.14.
+Rust 1.88 or newer. The kit follows iced: 0.1 and 0.2 are for iced 0.14.
 
 ## A first window
 
@@ -95,16 +95,29 @@ any other widget. A control without an action (`.on_press`, `.on_change`) is dra
 
 ![A page of the gallery example: the variants, sizes and states of a button](https://raw.githubusercontent.com/Almanakh/lumora-kit/main/images/gallery.png)
 
+![The example forms, dark and light: fields with a mistake shown, a password, numbers, a date and a time, a calendar with a span of days, checkboxes and radio options](https://raw.githubusercontent.com/Almanakh/lumora-kit/main/images/forms.png)
+
+![The example files, dark and light: a tree of folders, crumbs, avatars, a warning, steps, a progress bar, a list with pages and two notes in the corner](https://raw.githubusercontent.com/Almanakh/lumora-kit/main/images/files.png)
+
 | For | Parts (in `lumora_kit::parts`) |
 |---|---|
 | Buttons | `word` (a button with a word), `key` (with an icon), `link`, `tray` and `tool_group` (groups of keys) |
-| Choices | `check`, `controls::switch`, `segment`, `chips`, `tab`, `select`, `choice_card`, `swatch_pick` |
-| Text | `field`, `name_field` (renaming in place), `palette` (a command palette) |
-| Values | `slider`, `knob`, `knobs` (a row or a grid of them), `fader`, `plot` (a curve with points to drag) |
-| Showing a value | `meter`, `readout`, `lamp`, `badge`, `spinner`, `controls::progress_bar` |
-| Menus and windows | `menu` (dropdown and context), `dialog`, `surface`, `float`, `status` |
-| Lists and forms | `list_row`, `table`, `form_row`, `section`, `fold`, `more`, `divider` |
+| Choices | `check`, `radio`, `controls::switch`, `segment`, `chips`, `tab`, `select`, `multi_select`, `combobox` (any words, with suggestions), `choice_card`, `swatch_pick`, `color_picker`, `file_field` |
+| Text and numbers | `field`, `number_field`, `text_area`, `name_field` (renaming in place), `palette` (a command palette) |
+| Dates | `calendar`, `date_field` (with `month_field`, `week_field`, `time_field`) |
+| Text to be read | `prose`: headings, paragraphs, lists, quotes and code, with words in a line that look or act on their own; cut after some lines, chosen with the mouse |
+| A box of your own | `frame`: `margin`, `min-width`, `aspect-ratio`, a line of any kind, an outline, a shadow |
+| Layout as in a browser | `flex` with `grid` and `block`, a [feature](#features): every rule of `display: flex` and `grid`, other rules at other widths |
+| Values | `slider`, `range_slider` (two thumbs), `knob`, `knobs` (a row or a grid of them), `fader`, `plot` (lines, stems and a scale; points to drag) |
+| Showing a value | `meter`, `readout`, `lamp`, `badge`, `avatar` |
+| Waiting | `progress` (known, or a piece that goes along), `spinner`, `skeleton` (a stand-in for what is on its way) |
+| News | `toast` (in a corner, goes by itself), `alert` (stays in the page), `status` (a line at the foot) |
+| Finding the way | `breadcrumbs`, `pagination`, `stepper`, `tab`, `tree` |
+| Menus and windows | `menu` (dropdown and context), `popover`, `dialog`, `surface`, `float` |
+| Lists and forms | `list_row`, `table`, `sticky` (a heading that stays in view), `form_row`, `section`, `fold`, `more`, `divider` |
 | Panels | `card`, `island`, `top_bar`, `sash` (a splitter), `side_key`, `scrollbar`, `device`, `sound_head` |
+| Dragging | `drop_place` (a place that takes what is dragged, the gap between two rows; also on a canvas) |
+| On a canvas | `canvas::marker` (a place on a scale), `canvas::minimap` (a scroll bar that opens into a map) |
 
 Beside the parts:
 
@@ -116,6 +129,9 @@ Beside the parts:
 | `lazy_list`, `reorder`, `query` | A list that builds only what is on the screen, rows moved by drag, layout by the room there is |
 | `light::world` | [A picture of your own](#a-scene-behind-the-window) behind the panels |
 | `motion`, `transition` | One clock for a window, and colours that change smoothly |
+| `keyframes` | Motion through several states, once or without end: `@keyframes` with every word of `animation` |
+| `gradient` | Grounds along a line, out of a point and round it, in any colour space, repeated |
+| `filter`, `blend` | A picture made soft, grey or of another hue; two colours or two pictures in a blend mode; `color-mix` |
 | `testing`, `inspect` | Tests without a window and an inspector; [optional features](#features) |
 
 The [docs](https://docs.rs/lumora-kit) find a part by its usual name too: "button", "checkbox", "modal",
@@ -131,12 +147,37 @@ parts to take, how to put a dialog over the window and how to add an icon of you
 git clone https://github.com/Almanakh/lumora-kit
 cd lumora-kit
 cargo run --example gallery       # every part in all its states, dark and light
+cargo run --example forms         # a form with everything a form of HTML has, with the keyboard on
+cargo run --example event         # the parts that choose: suggestions, several of a list, a colour, a file
+cargo run --example files         # a tree, the way to a page, toasts, a warning, a job step by step
+cargo run --example page --features flex   # a page that is laid out anew at every width
+cargo run --example effects       # gradients, filters, blend modes and keyframes
 cargo run --example own_theme     # your own palette and accent colour
 cargo run --example audio_panel   # the panel of the first picture
 cargo run --example scene         # rain behind the panels
 ```
 
 On Linux add `--features iced/x11,iced/wayland`.
+
+## The keyboard
+
+The keyboard is off until you turn it on, with one wrapper round the root of the view:
+
+```rust,ignore
+fn view(&self) -> Element<'_, Message> {
+    lumora_kit::focus::keyboard(self.page())
+}
+```
+
+Tab then goes over everything that is pressed with the mouse, as in a browser: buttons, fields, links, rows of a
+list, the heads of folds, menus under a button. Enter and Space press, the arrows go over the options of a group, the days of a calendar
+and the values of a slider, Esc closes what is open. A dialog keeps Tab inside, and the focus comes back when it closes.
+Keys that no part took go on to your application, so its shortcuts work as before. The ring shows only when a key
+brought the focus, not after a click. Only a menu under the right button, the border between two panes and the points
+of a graph still need the mouse.
+
+A program that moves the focus itself needs none of this: [`focus`](https://docs.rs/lumora-kit/latest/lumora_kit/focus/)
+has the pieces one by one.
 
 ## Your own look
 
@@ -245,7 +286,7 @@ name, variant and size, and the table tokens behind its numbers and colours.
 It is behind the feature `inspect`. Wrap your view in it, in debug builds only if you like:
 
 ```toml
-lumora-kit = { version = "0.1", features = ["inspect"] }
+lumora-kit = { version = "0.2", features = ["inspect"] }
 ```
 
 ```rust,ignore
@@ -268,7 +309,7 @@ The feature `testing` finds a part by its role and name and draws a window witho
 
 ```toml
 [dev-dependencies]
-lumora-kit = { version = "0.1", features = ["testing"] }
+lumora-kit = { version = "0.2", features = ["testing"] }
 iced_test = "0.14"
 ```
 
@@ -303,7 +344,8 @@ a picture in your repository (`testing::golden::References`) give it the functio
 | `web-colors` | yes | iced's `web-colors`: colours are blended as a web browser does, so shadows and glow match CSS. **It changes the blending of every widget of the application.** Without it shadows and glow look different from the reference frames. |
 | `advanced-shaping` | yes | iced's `advanced-shaping`: text is laid out with kerning and ligatures, in **every** text of the application. Without it the words of the parts are set wider or narrower. |
 | `inspect` | no | The `inspect` module: a plate over the window with the box, role, variant and tokens of the part under the mouse (Ctrl+Shift+I). The same API in debug and release builds. The parts describe themselves only after the application calls `inspect::set` or `inspect::inspector`, so a program that never calls them pays nothing. |
-| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.1.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
+| `flex` | no | `parts::flex`: boxes laid out as a browser does it, `display: flex`, `grid` and `block` with everything they take ([the table](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#flex-and-grid)). It brings one crate more, [Taffy](https://github.com/DioxusLabs/taffy); an application that has enough of the rows and columns of iced leaves it off. |
+| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.2.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
 | `headless` | no | Finding parts by their meaning in a window without a window (`iced_test`). |
 
 The look of the kit is made for `crisp`, `web-colors` and `advanced-shaping`, and its reference frames
@@ -314,9 +356,11 @@ own frame tests will show it.
 
 - **Names may still change** before 1.0; what changed is in the
   [changelog](https://github.com/Almanakh/lumora-kit/blob/main/CHANGELOG.md).
+- **A few things of CSS are not here**, such as the blur of what lies behind a panel and the rotation of living content:
+  iced has nothing to do them with. The list, with what there is in their place, is
+  [at the end of the table from CSS](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#what-is-not-here).
 - **It is used and tested on Windows.** Nothing in the code is made for Windows alone, but it has not been
   tested on Linux and macOS: reports are welcome.
-- **Not here:** toasts, a date picker, a text area (take iced's `text_editor`).
 - **Light letters on a dark ground** are drawn by iced a little thinner than by a web browser. A heavier body
   font (`palette.fonts.body`) evens it out.
 - The repository is a snapshot of the folder the crate is developed in, one commit for a release.

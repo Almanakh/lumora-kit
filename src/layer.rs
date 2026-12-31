@@ -334,7 +334,7 @@ pub fn centred<'a, M: Clone + 'a>(
     away: Option<M>,
 ) -> Element<'a, M> {
     Element::new(Centred {
-        content: iced::widget::opaque(content),
+        content: held(content, away.is_some()),
         top,
         anchor: None,
         away,
@@ -351,11 +351,22 @@ pub fn anchored<'a, M: Clone + 'a>(
     away: Option<M>,
 ) -> Element<'a, M> {
     Element::new(Centred {
-        content: iced::widget::opaque(content),
+        content: held(content, away.is_some()),
         top: 0.0,
         anchor: Some((anchor, place)),
         away,
     })
+}
+
+/// The content of a layer: presses do not go through it, and Tab stays in one that closes with a
+/// press outside.
+fn held<'a, M: 'a>(content: impl Into<Element<'a, M>>, closes: bool) -> Element<'a, M> {
+    let content = iced::widget::opaque(content);
+    if closes {
+        crate::focus::scope(content)
+    } else {
+        content
+    }
 }
 
 struct Centred<'a, M> {

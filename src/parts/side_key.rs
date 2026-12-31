@@ -27,9 +27,9 @@ use std::time::Instant;
 use super::chevron::{self, Edge, Way};
 use super::surface::{self, Skin};
 use crate::meaning::{Meaning, Role};
-use crate::motion;
 use crate::slide::Slide;
 use crate::standard::{Radius, scale};
+use crate::{chosen, focus, motion};
 
 /// How high the place that catches the press is, and how high it must be to hold the plate.
 pub(crate) const CATCH: f32 = 180.0;
@@ -257,7 +257,7 @@ impl Run {
 }
 
 /// One key between frames.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Live {
     /// 1 — the plate and the arrow at full strength, 0 — at rest.
     near: Run,
@@ -266,6 +266,9 @@ struct Live {
     over: bool,
     pressed: bool,
     bar: bool,
+    stop: focus::State,
+    /// It is here for the keyboard.
+    held: bool,
 }
 
 #[derive(Debug)]
@@ -364,6 +367,8 @@ impl<M> Over<'_, M> {
             over: false,
             pressed: false,
             bar: false,
+            stop: focus::State::default(),
+            held: false,
         }
     }
 }
@@ -461,7 +466,7 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        let state = tree.state.downcast_ref::<State>();
+        let state = tree.state.downcast_mut::<State>();
         let body = layout.bounds();
         for (side, key) in self.keys.iter().enumerate() {
             let catch = state.catch(body, side);
@@ -470,6 +475,9 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
                 Meaning::new(Role::Button, key.name.as_str())
                     .expanded(key.slide.open())
                     .tell(catch, operation);
+            }
+            if self.posed.is_none() && state.place.high >= chevron::TALL_H {
+                state.keys[side].stop.tell(catch, operation);
             }
         }
         operation.traverse(&mut |operation| {
@@ -500,6 +508,13 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
         let deaf = self.posed.is_some();
         let on = [0, 1].map(|side| !deaf && cursor.is_over(state.catch(body, side)));
         let mut taken = false;
+        for (side, key) in state.keys.iter_mut().enumerate() {
+            if key.stop.pressed(event) {
+                shell.publish(self.keys[side].press.clone());
+                shell.capture_event();
+                taken = true;
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
                 let side = on.iter().position(|on| *on).filter(|_| !state.busy);
@@ -537,12 +552,17 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
             }
             _ => {}
         }
-        if matches!(event, Event::Mouse(_)) {
+        let frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        let turned = frame && (state.keys.iter()).any(|key| key.held != key.stop.ring());
+        if turned || matches!(event, Event::Mouse(_)) {
             for (side, on) in on.into_iter().enumerate() {
+                let held = state.keys[side].stop.ring();
                 let near = !deaf
                     && !state.busy
                     && (state.keys[side].pressed || cursor.is_over(state.wakes(body, side)));
+                let near = near || held;
                 let key = &mut state.keys[side];
+                key.held = held;
                 let over = on && !state.busy;
                 if key.near.to != f32::from(u8::from(near)) || key.over != over {
                     key.near.turn(f32::from(u8::from(near)));
@@ -551,7 +571,7 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
                 }
             }
         }
-        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) && state.moving() {
+        if frame && state.moving() {
             shell.request_redraw();
         }
         if taken {
@@ -641,7 +661,7 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
             return;
         };
         for side in 0..2 {
-            let live = state.keys[side];
+            let live = &state.keys[side];
             let (near, over, pressed) = match self.posed {
                 None => (live.near.now(), live.over, live.pressed),
                 Some(pose) => (
@@ -687,6 +707,12 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for Over<'_, M> {
                     &clip,
                     |renderer, _| chevron::tall(renderer, center, bend, color),
                 );
+                if live.stop.ring() {
+                    let corner = Radius::Tray.live().min(plate.width / 2.0);
+                    crate::finish::lifted(renderer, &clip, |renderer| {
+                        chosen::paint_focus_ring(renderer, plate, corner);
+                    });
+                }
             } else {
                 crate::finish::lifted(renderer, &clip, |renderer| {
                     // It stands on the clear edge of a panel of glass: the scene is no ground for it.

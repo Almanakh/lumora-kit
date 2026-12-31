@@ -654,6 +654,35 @@ pub fn field(_theme: &Theme, status: text_input::Status) -> text_input::Style {
     })
 }
 
+/// [`field`] with the edge of a value that will not do (`:invalid`) when `invalid`: the danger colour,
+/// seen against the field and against the panel around it.
+pub(crate) fn field_of(
+    theme: &Theme,
+    status: text_input::Status,
+    invalid: bool,
+) -> text_input::Style {
+    let mut style = field(theme, status);
+    if invalid && status != text_input::Status::Disabled {
+        let fill = match style.background {
+            Background::Color(fill) => fill,
+            Background::Gradient(_) => workspace(),
+        };
+        style.border.color = crate::ink::fit(danger(), &[fill, panel()], crate::ink::GRAPHIC_MIN);
+        style.border.width = style.border.width.max(crate::standard::hair());
+    }
+    style
+}
+
+/// Words in the danger colour on a panel: what is wrong with a value, the mark of a value that must
+/// be given.
+pub(crate) fn danger_words() -> Color {
+    let (grounds, floor) = look::with(|look| {
+        let floor = look.choice.prefers.contrast.floor(crate::ink::TEXT_MIN);
+        (crate::state::Spot::Raise.rests(look), floor)
+    });
+    crate::ink::fit(danger(), grounds.as_slice(), floor)
+}
+
 /// How visible silenced content is (dimmed blocks, cells and items): 40 %. The button that silences
 /// it is lit next to it, and the dimming shows "off" right on the content.
 const MUTED_ALPHA: f32 = 0.4;

@@ -107,7 +107,8 @@ pub fn row_of<'a, M: Clone + 'a>(
         .width(Fill)
         .checked(chosen)
         .on_press(on_pick);
-    iced::widget::container(row)
+    // The keyboard stays in the field, and the arrows go over the rows.
+    iced::widget::container(crate::focus::unstopped(row))
         .id(if chosen { stand::CHOSEN } else { stand::ROW })
         .into()
 }

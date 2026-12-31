@@ -4,14 +4,22 @@
 //! sound's own window. They stand outside the line, so under the mouse they light alone and the
 //! line does not. The right button opens the sound's menu.
 //!
+//! An application whose sounds have no icons says the name alone ([`named`]) and gives it the colour as a
+//! thin strip before it ([`SoundHead::strip`]); [`strip`] is that strip alone.
+//!
 //! A sum of sounds (a bus, the master) has the same head without a press: the tile, the name and a
 //! note under it, no preset, no hover. Like a `<button>` that is a whole card row, with icon buttons
 //! after it.
 
 use std::borrow::Cow;
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::widget::{Tree, Widget};
 use iced::widget::{Row, column, container};
-use iced::{Alignment, Background, Border, Color, Element, Length};
+use iced::{
+    Alignment, Background, Border, Color, Element, Length, Rectangle, Renderer, Size, Theme, mouse,
+};
 
 use crate::form::Size as FormSize;
 use crate::icon::{self as icons, Icon};
@@ -19,7 +27,7 @@ use crate::meaning::{self, Meaning, Role};
 use crate::measure::FontKind;
 use crate::parts::key::key;
 use crate::parts::list_row;
-use crate::parts::menu::{self, Entry};
+use crate::parts::menu::{self, Entry, Later};
 use crate::standard::scale::{SPACE_0_5, SPACE_1, SPACE_2, SPACE_4, SPACE_8};
 use crate::state::Status;
 use crate::{text, theme};
@@ -30,16 +38,30 @@ pub const TILE: f32 = SPACE_8;
 /// Side of the icon on the tile.
 pub(crate) const TILE_ICON: f32 = SPACE_4;
 
+/// Width of the strip of the sound's colour.
+pub const STRIP: f32 = 3.0;
+
+/// The strip beside a name that stands alone; beside two lines it is as high as they are.
+const STRIP_HEIGHT: f32 = SPACE_4 + SPACE_0_5;
+
+/// What stands before the name.
+#[derive(Debug, Clone, Copy)]
+enum Mark {
+    None,
+    Tile(Icon, Color),
+    Strip(Color),
+}
+
 /// A sound's head; built by chaining and turned into an element with `into()`.
 pub struct SoundHead<'a, M> {
-    icon: Icon,
-    colour: Color,
+    mark: Mark,
     name: Cow<'a, str>,
     note: Option<Cow<'a, str>>,
     on_press: Option<M>,
     steps: Option<(M, M)>,
     window: Option<M>,
-    menu: Vec<Entry<M>>,
+    aside: Option<Element<'a, M>>,
+    menu: Option<Later<'a, M>>,
     quiet: bool,
     status: Option<Status>,
 }
@@ -51,20 +73,38 @@ pub fn sound_head<'a, M>(
     name: impl Into<Cow<'a, str>>,
 ) -> SoundHead<'a, M> {
     SoundHead {
-        icon,
-        colour,
+        mark: Mark::Tile(icon, colour),
+        ..named(name)
+    }
+}
+
+/// The head of the sound `name` with nothing before the name: of a sum of sounds, which has no colour of
+/// its own, or of a sound whose colour is a [`strip`](SoundHead::strip).
+pub fn named<'a, M>(name: impl Into<Cow<'a, str>>) -> SoundHead<'a, M> {
+    SoundHead {
+        mark: Mark::None,
         name: name.into(),
         note: None,
         on_press: None,
         steps: None,
         window: None,
-        menu: Vec::new(),
+        aside: None,
+        menu: None,
         quiet: false,
         status: None,
     }
 }
 
 impl<'a, M> SoundHead<'a, M> {
+    /// The colour of the sound as a thin strip before the name, in place of the tile.
+    #[must_use]
+    pub fn strip(self, colour: Color) -> Self {
+        Self {
+            mark: Mark::Strip(colour),
+            ..self
+        }
+    }
+
     /// The line under the name: the preset it plays, or what a bus is ("Everything you hear").
     /// Without it the name stands alone in the middle (a sample, a sound without presets); the head
     /// is as high as with it, so what is under the head stays where it is.
@@ -103,11 +143,33 @@ impl<'a, M> SoundHead<'a, M> {
         }
     }
 
+    /// What stands at the right end of the head whatever the sound plays: its keys (M and S).
+    #[must_use]
+    pub fn aside(self, aside: impl Into<Element<'a, M>>) -> Self {
+        Self {
+            aside: Some(aside.into()),
+            ..self
+        }
+    }
+
     /// The menu of the right button on the line.
     #[must_use]
-    pub fn menu(self, entries: Vec<Entry<M>>) -> Self {
+    pub fn menu(self, entries: Vec<Entry<M>>) -> Self
+    where
+        M: 'a,
+    {
+        if entries.is_empty() {
+            return Self { menu: None, ..self };
+        }
+        self.menu_later(move || entries)
+    }
+
+    /// [`Self::menu`] whose entries `make` gives when it opens: a long one costs nothing while it
+    /// is closed.
+    #[must_use]
+    pub fn menu_later(self, make: impl FnOnce() -> Vec<Entry<M>> + 'a) -> Self {
         Self {
-            menu: entries,
+            menu: Some(Box::new(make)),
             ..self
         }
     }
@@ -154,9 +216,61 @@ fn tile<'a, M: 'a>(icon: Icon, colour: Color) -> Element<'a, M> {
         .into()
 }
 
+/// The strip: the colour alone, square, as the edge of a clip.
+/// The strip of a sound's colour, for every place that names the sound: [`STRIP`] wide and `height` tall, on
+/// whole pixels of the screen at any scale. Not pressed.
+pub fn strip<'a, M: 'a>(colour: Color, height: f32) -> Element<'a, M> {
+    Element::new(Strip { colour, height })
+}
+
+struct Strip {
+    colour: Color,
+    height: f32,
+}
+
+impl<M> Widget<M, Theme, Renderer> for Strip {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(STRIP), Length::Fixed(self.height))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::atomic(limits, STRIP, self.height)
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: crate::standard::snap_rect(layout.bounds()),
+                ..renderer::Quad::default()
+            },
+            self.colour,
+        );
+    }
+}
+
 impl<'a, M: Clone + 'a> From<SoundHead<'a, M>> for Element<'a, M> {
     fn from(head: SoundHead<'a, M>) -> Self {
         let name = head.name.into_owned();
+        let mark = match head.mark {
+            Mark::None => None,
+            Mark::Tile(icon, colour) => Some(tile(icon, colour)),
+            Mark::Strip(colour) if head.note.is_some() => Some(strip(colour, words_height())),
+            Mark::Strip(colour) => Some(strip(colour, STRIP_HEIGHT)),
+        };
         let mut words = column![
             text::label(
                 name.clone(),
@@ -182,14 +296,16 @@ impl<'a, M: Clone + 'a> From<SoundHead<'a, M>> for Element<'a, M> {
             );
         }
         let content = Row::new()
-            .push(tile(head.icon, head.colour))
+            .push(mark)
             .push(
                 container(words)
                     .width(Length::Fill)
                     .center_y(Length::Fixed(words_height())),
             )
             .spacing(SPACE_2)
-            .align_y(Alignment::Center);
+            .align_y(Alignment::Center)
+            // As high with a tile as without it.
+            .height(TILE.max(words_height()));
         let pressable = head.on_press.is_some();
         let line: Element<'a, M> = if pressable {
             let mut row = list_row::row_of(content)
@@ -207,10 +323,9 @@ impl<'a, M: Clone + 'a> From<SoundHead<'a, M>> for Element<'a, M> {
                 .width(Length::Fill)
                 .into()
         };
-        let line: Element<'a, M> = if head.menu.is_empty() {
-            line
-        } else {
-            menu::context_entries(line, head.menu).into()
+        let line: Element<'a, M> = match head.menu {
+            Some(make) => menu::context_later(line, make).into(),
+            None => line,
         };
         let mut out = Row::new()
             .push(line)
@@ -240,7 +355,7 @@ impl<'a, M: Clone + 'a> From<SoundHead<'a, M>> for Element<'a, M> {
                     .on_press(message),
             );
         }
-        out.into()
+        out.push(head.aside).into()
     }
 }
 
@@ -295,12 +410,76 @@ mod tests {
         assert_eq!(tile(&full), tile(&quiet));
     }
 
+    /// The strip is the colour alone, whole, at the left edge of the head's inside; a head without a mark
+    /// begins there with its name, and all three heads are as high.
+    #[test]
+    fn a_strip_stands_where_the_tile_did() {
+        let colour = theme::accent();
+        let [r, g, b, _] = colour.into_rgba8();
+        let head = |mark: fn(SoundHead<'static, ()>, Color) -> SoundHead<'static, ()>| {
+            mark(named("Bass"), colour)
+        };
+        let rgba = shot(head(|head, colour| head.strip(colour)).into());
+        let of = |x: usize, y: usize| &rgba[(y * W as usize + x) * 4..][..3];
+        let top = (SPACE_1 + (TILE.max(words_height()) - STRIP_HEIGHT) / 2.0).round() as usize;
+        for y in top + 1..top + STRIP_HEIGHT as usize - 1 {
+            for x in 0..3 {
+                assert_eq!(of(SPACE_1 as usize + x, y), [r, g, b], "{x}, {y}");
+            }
+            assert_ne!(of(SPACE_1 as usize + 3, y), [r, g, b], "{y}");
+        }
+        let ink = |head: SoundHead<'static, ()>| {
+            let rgba = shot(head.into());
+            let bare = rgba[..3].to_vec();
+            (0..W as usize)
+                .find(|x| (0..48).any(|y| rgba[(y * W as usize + x) * 4..][..3] != bare[..]))
+        };
+        let first = ink(named("Bass")).expect("the name");
+        assert!((4..=6).contains(&first), "{first}");
+        let high = |head: SoundHead<'static, ()>| {
+            let mut film = crate::testing::Film::new(Size::new(W, 100.0), 1.0);
+            let id = iced::widget::Id::new("head");
+            let view = container(Element::from(head)).id(id.clone());
+            film.bounds_of(view.into(), &id).expect("the head").height
+        };
+        assert_eq!(high(bass()), high(named("Bass")));
+        assert_eq!(
+            high(bass()),
+            high(named("Bass").strip(colour).note("Deep sub"))
+        );
+    }
+
     /// No preset — no ‹ ›: the keys come only with `steps`.
     #[test]
     fn the_steps_come_with_presets() {
         let plain = shot(bass().on_press(()).into());
         let stepped = shot(bass().on_press(()).steps((), ()).into());
         assert_ne!(plain, stepped);
+    }
+
+    /// The keys of the head stand at its right end, after ‹ ›, and keep it as high; the name gives them
+    /// the room.
+    #[test]
+    fn the_keys_stand_at_the_right_end() {
+        let id = iced::widget::Id::new("keys");
+        let keys = || container(iced::widget::Space::new().width(48).height(22)).id(id.clone());
+        let mut film = crate::testing::Film::new(Size::new(W, 100.0), 1.0);
+        let mut place = |head: SoundHead<'static, ()>| {
+            let whole = iced::widget::Id::new("head");
+            let view = |head| Element::from(container(Element::from(head)).id(whole.clone()));
+            let bare = film.bounds_of(view(bass()), &whole).expect("a head");
+            let at = film
+                .bounds_of(view(head.aside(keys())), &id)
+                .expect("the keys");
+            (at, bare)
+        };
+        let long = || named("Warm analogue bass with a very long name 2");
+        for head in [bass(), long(), long().on_press(()).steps((), ())] {
+            let (at, bare) = place(head);
+            assert_eq!(at.width, 48.0, "whole");
+            assert!((W - (at.x + at.width)).abs() <= 1.0, "{at:?}");
+            assert!((at.center_y() - bare.center_y()).abs() <= 1.0, "{at:?}");
+        }
     }
 
     /// The room kept for the words is the height of the words themselves.

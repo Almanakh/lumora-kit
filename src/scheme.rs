@@ -174,6 +174,10 @@ pub struct Options {
     /// A material is drawn with its texture ([`crate::cast`]). Off — its flat tones, without a
     /// picture, a light or an edge: for a weak computer.
     pub sheets: bool,
+    /// The corner of a checkbox. `Mark`, the kit's own, is a box that is told from a radio option,
+    /// a circle, before a word is read. An application without radio options can take a rounder
+    /// one: at `Control` the box is a circle.
+    pub check: standard::Radius,
 }
 
 impl Default for Options {
@@ -190,6 +194,7 @@ impl Default for Options {
             tips: true,
             hover_floor: super::state::floor(super::state::HOVER),
             sheets: true,
+            check: standard::Radius::Mark,
         }
     }
 }
@@ -408,7 +413,8 @@ impl Look {
             }
         };
         let grounds = ink_grounds(ground, veil, choice.recede);
-        let floor = text_floor(&material, palette.cast);
+        let contrast = choice.prefers.contrast;
+        let floor = contrast.floor(text_floor(&material, palette.cast));
         let given = materials.t1;
         [materials.t1, materials.t2, materials.t3] =
             fit_text([materials.t1, materials.t2, materials.t3], &grounds, floor);
@@ -417,7 +423,9 @@ impl Look {
             &grounds,
             floor,
         );
-        materials.icon = super::ink::fit(materials.icon, &grounds, super::ink::GRAPHIC_MIN);
+        let graphic = contrast.floor(super::ink::GRAPHIC_MIN);
+        materials.icon = super::ink::fit(materials.icon, &grounds, graphic);
+        firm(contrast, &mut colors, &mut materials);
         // The button plate keeps its letters readable together with the press circle.
         materials.plate = super::state::plate_for(
             materials.plate,
@@ -493,6 +501,31 @@ impl Look {
     pub fn sheet(&self) -> Option<Cast> {
         self.palette.cast.filter(|_| self.choice.sheets)
     }
+}
+
+/// The lines round the parts and between them, seen from afar where more contrast is asked for.
+fn firm(contrast: Contrast, colors: &mut Tokens, materials: &mut Materials) {
+    let grounds = [
+        colors.panel,
+        colors.workspace,
+        materials.raise,
+        materials.base,
+    ];
+    let mut soft = colors.soft_rule.unwrap_or(colors.edge_soft);
+    for line in [
+        &mut materials.hair,
+        &mut materials.hair_strong,
+        &mut materials.plate_edge,
+        &mut colors.edge,
+        &mut colors.edge_soft,
+        &mut colors.dialog_edge,
+        &mut soft,
+    ] {
+        if let Some(seen) = contrast.line(*line, &grounds) {
+            *line = seen;
+        }
+    }
+    colors.soft_rule = colors.soft_rule.map(|_| soft);
 }
 
 /// How far the ground of empty room ([`Look::empty`]) stands from the workspace at least: it
@@ -582,8 +615,7 @@ fn fit_text(three: [Color; 3], grounds: &[Color], floor: f32) -> [Color; 3] {
 thread_local! {
     /// The look in force: the window's own one, or the look of the scope being walked now. Shared,
     /// so that entering a scope swaps a pointer and a reader may hold it while a scope is entered.
-    static LOOK: RefCell<Rc<Worn>> =
-        RefCell::new(Worn::new(Look::build(Palette::dark(), Options::default())));
+    static LOOK: RefCell<Rc<Worn>> = RefCell::new(Worn::new(first()));
     /// Number of the look in force. Every look a thread builds — a [`set`] that changes it, a
     /// [`reset`], a scope with new values — takes the next number, so two looks never share one.
     /// Caches of ready geometry that recognise themselves by their own key (size, content edit)
@@ -594,6 +626,22 @@ thread_local! {
     static ISSUED: Cell<u64> = const { Cell::new(0) };
     /// How many scopes are entered now.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The look before the application puts its own in: the dark sample.
+fn first() -> Look {
+    #[cfg(any(test, feature = "testing"))]
+    crate::testing::fonts::only_own();
+    // The kit's own tests begin with the font of the tests: iced's default one is another on every
+    // machine, and so would be the widths.
+    #[cfg(test)]
+    let palette = Palette {
+        fonts: crate::testing::Theme::Dark.palette().fonts,
+        ..Palette::dark()
+    };
+    #[cfg(not(test))]
+    let palette = Palette::dark();
+    Look::build(palette, Options::default())
 }
 
 /// The number of the look in force: a different number means another look, and ready geometry
@@ -710,6 +758,48 @@ mod tests {
         assert_eq!((key, plate), (warm, warm));
         let (key, text, plate) = tab(0.0);
         assert_eq!((key, plate), (text, text));
+    }
+
+    /// Asked for more contrast, the look has its words, icons and lines further from their grounds; the
+    /// grounds stay, and so does everything where nothing is asked for.
+    #[test]
+    fn more_contrast_is_seen() {
+        use super::super::ink::contrast;
+        use crate::style::{Case, Part, State};
+        let of = |palette, contrast| {
+            let mut choice = Options::default();
+            choice.prefers.contrast = contrast;
+            Look::build(palette, choice)
+        };
+        for palette in [Palette::dark(), Palette::light()] {
+            let plain = of(palette, Contrast::NoPreference);
+            let more = of(palette, Contrast::More);
+            let (m, c) = (&more.materials, &more.colors);
+            for ground in [m.raise, c.panel] {
+                for words in [m.t1, m.t2, m.t3, c.text, c.text_dim, c.text_faint] {
+                    assert!(contrast(words, ground) >= 7.0, "{words:?} on {ground:?}");
+                }
+                assert!(contrast(m.icon, ground) >= 4.5);
+                for line in [m.hair, m.hair_strong, m.plate_edge, c.edge, c.edge_soft] {
+                    assert!(contrast(line, ground) >= 3.0, "{line:?} on {ground:?}");
+                }
+            }
+            assert_eq!(
+                (m.raise, m.base),
+                (plain.materials.raise, plain.materials.base)
+            );
+            assert!(contrast(plain.materials.t3, c.panel) < contrast(m.t3, c.panel));
+            for part in [Part::Field, Part::Button, Part::Select, Part::Menu] {
+                let edge = Case::from(part).edge(&more, State::Rest);
+                let edge = edge.expect("an edge");
+                assert!(Case::from(part).edge_width(&more, State::Rest) > 0.0);
+                let seen = edge.a == 1.0 && contrast(edge, c.panel) >= 3.0;
+                assert!(seen, "{part:?}: {edge:?}");
+            }
+            let less = of(palette, Contrast::Less);
+            assert_eq!(less.materials, plain.materials);
+            assert_eq!(less.colors, plain.colors);
+        }
     }
 
     /// The ground of empty room stands apart from the workspace on a dark and a light palette alike,

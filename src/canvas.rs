@@ -11,6 +11,7 @@
 //! not a paragraph, so without this the guards could not see it.
 
 pub mod marker;
+pub mod minimap;
 pub mod sheets;
 
 use std::cell::{Cell, RefCell};
@@ -423,6 +424,8 @@ pub enum GhostLine {
     Dashed,
     /// A thicker dashed line (a trace of the hand, a file being dropped): 1.5, dashed `dash`.
     Bold(&'static [f32]),
+    /// The line of the selection ([`chosen::LINE_W`](crate::chosen::LINE_W)), solid.
+    Chosen,
 }
 
 /// Weight of [`GhostLine::Bold`].
@@ -455,6 +458,7 @@ pub fn ghost(frame: &mut Frame, shape: Rectangle, radius: f32, ink: Color, edge:
         GhostLine::Hair => (standard::hair(), &[]),
         GhostLine::Dashed => (standard::hair(), &DASH),
         GhostLine::Bold(dash) => (BOLD, dash),
+        GhostLine::Chosen => (crate::chosen::LINE_W, &[]),
     };
     let line = inset(shape, width / 2.0);
     if line.width <= 0.0 || line.height <= 0.0 {
@@ -635,7 +639,7 @@ pub fn glow(frame: &mut Frame, shape: Rectangle, radius: f32, blur: f32, colour:
     note(|| What::Glow, shape);
 }
 
-fn rounded(shape: Rectangle, radius: f32) -> Path {
+pub(crate) fn rounded(shape: Rectangle, radius: f32) -> Path {
     Path::rounded_rectangle(shape.position(), shape.size(), radius.into())
 }
 

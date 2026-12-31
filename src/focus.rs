@@ -1,6 +1,11 @@
-//! Keyboard in a window on top of the app (accessibility): Tab focus for buttons that do not
-//! hold it themselves, and the window's keys.
+//! The keyboard: which part has the focus, and what the keys do with it (`tabindex`, `:focus-visible`,
+//! `autofocus`, `inert`).
 //!
+//! It is off until the application turns it on with one wrapper around the root of its view,
+//! [`keyboard()`]. The rest is for what the wrapper cannot know and for an application that
+//! moves the focus itself:
+//!
+//! - [`scope`] keeps Tab inside a dialog of the application's own.
 //! - [`press`] puts an iced button (a link, the buttons of an `ask::pick` question
 //!   window) into the Tab chain, like the kit's focusable parts: the kit's ring, Enter presses, a
 //!   click elsewhere drops focus. The resting look and the mouse handling stay the button's own.
@@ -19,6 +24,14 @@ use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget};
 use iced::keyboard::{self, Key, key::Named};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
+
+mod page;
+mod quiet;
+mod roving;
+
+pub use page::{AUTOFOCUS, keyboard, scope};
+pub(crate) use quiet::{Hears, Walk, enter, has_quiet, quiet, tell};
+pub(crate) use roving::{Group, Ring, roving, stop};
 
 /// The button `content` in the Tab chain: when focused it shows the kit's ring with corner radius
 /// `radius`, and Enter emits `on_press`. Without an action (`None`) it takes no focus, like a
@@ -46,6 +59,7 @@ pub fn press_with<'a, M: Clone + 'a>(
         id: id.map(iced::widget::Id::new),
         first,
         outset: iced::Padding::ZERO,
+        quiet: false,
     })
 }
 
@@ -75,6 +89,7 @@ pub fn press_outset_with<'a, M: Clone + 'a>(
         id: None,
         first,
         outset,
+        quiet: false,
     })
 }
 
@@ -83,6 +98,12 @@ pub fn untabbed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M>
     Element::new(Untabbed {
         content: content.into(),
     })
+}
+
+/// `content` whose parts are no stops of Tab, inside a [`stop`] that has their keys. All else the walk
+/// hears from them stays.
+pub(crate) fn unstopped<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    crate::meaning::unstopped(content.into())
 }
 
 /// Keys of the window `content`: Esc emits `on_escape`; a Space not taken by a text input does the
@@ -94,8 +115,9 @@ pub fn keys<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>, on_escape: M)
     })
 }
 
-#[derive(Default)]
-struct State {
+/// Whether a part has the focus.
+#[derive(Debug, Default)]
+pub(crate) struct State {
     focused: bool,
 }
 
@@ -122,6 +144,8 @@ struct Press<'a, M> {
     first: bool,
     /// Ring padding outside the bounds (`press_outset`).
     outset: iced::Padding,
+    /// Only [`keyboard`] hears of it ([`quiet`]).
+    quiet: bool,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Press<'_, M> {
@@ -169,11 +193,21 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Press<'_, M> {
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
-        if self.on_press.is_some() {
-            let state = tree.state.downcast_mut::<State>();
+        let content = &mut tree.children[0];
+        if self.on_press.is_none() {
+            (self.content.as_widget_mut()).operate(content, layout, renderer, operation);
+            return;
+        }
+        (self.content.as_widget_mut()).operate(
+            content,
+            layout,
+            renderer,
+            &mut Walk(operation, Hears::Loud),
+        );
+        let state = tree.state.downcast_mut::<State>();
+        if self.quiet {
+            state.tell(layout.bounds(), operation);
+        } else {
             operation.focusable(self.id.as_ref(), layout.bounds(), state);
         }
     }

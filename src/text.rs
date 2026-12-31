@@ -528,8 +528,12 @@ mod tests {
         let cut = fitted(long, room, FACE);
         assert!(cut.ends_with('…') && cut.len() < long.len(), "{cut}");
         assert!(measure::fits(&cut, room, FACE), "{cut}");
-        let longer = format!("{}…", cut.trim_end_matches('…').to_owned() + "x");
-        assert!(!measure::fits(&longer, room, FACE) || longer.len() >= long.len());
+        // The very next sign of the line: another one may be narrower. A space at the cut is dropped.
+        let kept = cut.trim_end_matches('…');
+        let rest = long[kept.len()..].trim_start();
+        let next = rest.chars().next().map_or(0, char::len_utf8);
+        let longer = format!("{}…", &long[..long.len() - rest.len() + next]);
+        assert!(!measure::fits(&longer, room, FACE), "{longer} fits too");
         assert_eq!(fitted(long, room, FACE), cut);
     }
 
