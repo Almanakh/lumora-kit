@@ -115,6 +115,22 @@ fn the_plate_is_a_piece_of_the_sheet() {
     let _ = self::frame(sample(palette, Icon::CHECK).from(1.0, 1.0), 1.25);
 }
 
+/// The picture behind the window is small on a sample: the gap beside the plate goes from the light of the sky to
+/// the near mountains, where a piece as large as life would be one colour.
+#[test]
+fn a_picture_behind_the_window_is_small_on_a_sample() {
+    let mut palette = material();
+    palette.cast = palette.cast.map(|cast| Cast {
+        desk: &crate::cast::tests::RIDGES,
+        ..cast
+    });
+    let frame = frame(sample(palette, Icon::CHECK).from(0.4, 0.36), 1.0);
+    let light = |y: usize| dot(&frame, 3, y).iter().map(|v| u32::from(*v)).sum::<u32>();
+    let gap: Vec<u32> = (8..56).map(light).collect();
+    let (dark, bright) = (gap.iter().min(), gap.iter().max());
+    assert!(bright > dark.map(|dark| dark * 3 / 2).as_ref(), "{gap:?}");
+}
+
 /// Off the drawing thread: nothing at first, the picture soon after, and the next time at once.
 #[test]
 fn a_picture_comes_from_a_thread_and_is_kept() {

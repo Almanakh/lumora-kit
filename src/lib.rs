@@ -1,4 +1,4 @@
-//! The widget kit of Lumora for [iced](https://github.com/iced-rs/iced) 0.14: parts
+//! The widget kit of Lumora for [lumora-iced](https://crates.io/crates/lumora-iced), a fork of iced 0.14: parts
 //! (buttons, knobs, sliders, fields, meters…), their states, light, motion and the look they take
 //! their colours, sizes and fonts from.
 //!
@@ -72,7 +72,7 @@ pub mod state;
 mod stateful;
 pub mod style;
 // Tests of an application: a window without a window, a choice of look, frozen clocks, a mouse.
-// Stable inside 0.2.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
+// Stable inside 0.3.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;

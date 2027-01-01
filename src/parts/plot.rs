@@ -880,40 +880,6 @@ impl State {
 struct Kept {
     of: Option<Drawing>,
     ready: canvas::Cache,
-    /// The part of the screen that was in sight in the last frame, from its corner.
-    seen: Rectangle,
-}
-
-impl Kept {
-    /// The drawing that is ready for `drawing` with `seen` of it in sight.
-    ///
-    /// iced on a graphics card prepares the words of a ready drawing once, cut by the place they were
-    /// first seen in. A place that has grown since, a panel that opens, would show them cut for good:
-    /// so more in sight is a new drawing.
-    fn ready(&mut self, drawing: Drawing, seen: Rectangle) -> (&Drawing, &canvas::Cache) {
-        let grown = !seen.is_within(&self.seen);
-        self.seen = seen;
-        if grown || self.of.as_ref() != Some(&drawing) {
-            // A new one and never the old one over: a part may be drawn twice in a frame.
-            self.ready = canvas::Cache::new();
-        }
-        (self.of.insert(drawing), &self.ready)
-    }
-}
-
-/// What of `bounds` is in sight, from its own corner: a screen that only moves has as much in sight as
-/// before. To a quarter of a point, for a place far from the start of the window is not exact.
-fn in_sight(bounds: Rectangle, viewport: Rectangle) -> Rectangle {
-    let Some(seen) = bounds.intersection(&viewport) else {
-        return Rectangle::default();
-    };
-    let near = |at: f32| (at * 4.0).round() / 4.0;
-    Rectangle {
-        x: near(seen.x - bounds.x),
-        y: near(seen.y - bounds.y),
-        width: near(seen.width),
-        height: near(seen.height),
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1623,18 +1589,22 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Screen<'_, M> {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        viewport: &Rectangle,
+        _viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
         if bounds.width < 1.0 || bounds.height < 1.0 {
             return;
         }
-        let seen = in_sight(bounds, *viewport);
         let state = tree.state.downcast_ref::<State>();
         let _canvas = crate::canvas::begin(bounds);
         let drawing = self.drawing(state, bounds);
         let mut kept = state.kept.borrow_mut();
-        let (drawing, ready) = kept.ready(drawing, seen);
+        if kept.of.as_ref() != Some(&drawing) {
+            // A new one and never the old one over: a part may be drawn twice in a frame.
+            kept.ready = canvas::Cache::new();
+        }
+        let Kept { of, ready } = &mut *kept;
+        let drawing = &*of.insert(drawing);
         let ready = ready.draw(renderer, bounds.size(), |frame| drawing.paint(frame));
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(ready);

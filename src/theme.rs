@@ -88,9 +88,16 @@ pub const EMPTY_VEIL: f32 = 0.45;
 
 /// The fill of empty room: [`empty`] as it is on a flat ground; on a material (its ground has a
 /// spread) a veil at [`EMPTY_VEIL`] whose colour gives [`empty`] over the middle of the material,
-/// so the grain shows through instead of being covered.
+/// so the grain shows through instead of being covered. Where displays are glass themselves it is laid as
+/// they are ([`crate::cast::laid`]).
 pub fn empty_fill() -> Color {
-    crate::scheme::with(|look| empty_veil(look.empty, look.ground.dark, look.ground.light))
+    crate::scheme::with(|look| {
+        if look.sheer().is_some() {
+            crate::cast::laid_in(look, look.empty)
+        } else {
+            empty_veil(look.empty, look.ground.dark, look.ground.light)
+        }
+    })
 }
 
 /// [`empty_fill`] for `empty` over a ground from `dark` to `light`.

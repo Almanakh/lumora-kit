@@ -355,39 +355,6 @@ fn the_ground_is_under_its_content_and_has_its_corners() {
     assert_eq!(point(0, 0), plain(0, 0), "nothing is in the corner");
 }
 
-/// The corners are in the picture itself, whatever the renderer makes of it.
-#[test]
-fn the_corners_are_cut_in_the_picture() {
-    let alphas = |size: Size, radius: Radius| {
-        let picture = rounded(linear(90.0, [RED, BLUE]).picture(size, 1.0), radius);
-        let points = picture.pixels().to_vec();
-        move |x: usize, y: usize| points[4 * (y * size.width as usize + x) + 3]
-    };
-    let one = alphas(Size::new(40.0, 20.0), Radius::default().bottom_right(8.0));
-    assert_eq!(
-        [one(0, 0), one(39, 0), one(0, 19), one(39, 19)],
-        [255, 255, 255, 0]
-    );
-    assert_eq!(
-        [one(31, 19), one(39, 11)],
-        [255; 2],
-        "where the corner begins"
-    );
-    // As much is cut as a circle leaves of its square.
-    let cut: f32 = (0..20)
-        .flat_map(|y| (0..40).map(move |x| (x, y)))
-        .map(|(x, y)| 1.0 - f32::from(one(x, y)) / 255.0)
-        .sum();
-    let left = (1.0 - std::f32::consts::FRAC_PI_4) * 64.0;
-    assert!((cut - left).abs() < 0.5, "{cut} of {left}");
-    // Corners larger than the box: a pill, as in CSS.
-    let pill = alphas(Size::new(40.0, 20.0), Radius::new(100.0));
-    let like = alphas(Size::new(40.0, 20.0), Radius::new(10.0));
-    for (x, y) in (0..20).flat_map(|y| (0..40).map(move |x| (x, y))) {
-        assert_eq!(pill(x, y), like(x, y), "{x} {y}");
-    }
-}
-
 #[test]
 fn a_ground_is_made_again_only_for_another_one() {
     let size = Size::new(40.0, 20.0);
@@ -406,9 +373,6 @@ fn a_ground_is_made_again_only_for_another_one() {
     let once = made(&first, size);
     assert!(once.is_some());
     assert_eq!(made(&ground(BLUE), size), once, "the same one again");
-    let round = made(&ground(BLUE).radius(4.0), size);
-    assert_ne!(round, once, "other corners");
-    let once = made(&ground(BLUE), size);
     assert_ne!(made(&ground(LIME), size), once, "another colour");
     let again = made(&first, size);
     assert_ne!(made(&first, Size::new(41.0, 20.0)), again, "another size");

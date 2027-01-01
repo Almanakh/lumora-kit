@@ -164,7 +164,6 @@ pub struct Files {
 #[derive(Debug, Clone)]
 pub struct References {
     dir: PathBuf,
-    over: Option<PathBuf>,
     diff: PathBuf,
     variable: String,
     bless: bool,
@@ -188,7 +187,6 @@ impl References {
     ) -> Self {
         Self {
             dir: dir.into(),
-            over: None,
             diff: diff.into(),
             variable: variable.to_owned(),
             bless: std::env::var(variable).is_ok_and(|value| !value.is_empty() && value != "0"),
@@ -202,15 +200,6 @@ impl References {
                 .unwrap_or_default(),
             files,
         }
-    }
-
-    /// A second folder laid over the first, for a build that draws some frames differently (a
-    /// patched renderer, say). A frame is compared with the file of `dir` there if there is one.
-    /// Writing goes there too, and only for the frames that differ from the first folder: one
-    /// that passes against it again loses its file here.
-    pub fn over(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.over = Some(dir.into());
-        self
     }
 
     /// Writes references or not, whatever the environment variable says.
@@ -237,15 +226,9 @@ impl References {
     /// Compares `actual` with the reference `name`. The error says what differs and where the
     /// pictures are.
     pub fn check(&self, name: &str, actual: &Frame) -> Result<(), String> {
-        let file = format!("{name}.png");
-        let main = self.dir.join(&file);
-        let over = self.over.as_ref().map(|dir| dir.join(&file));
-        let path = match &over {
-            Some(over) if over.exists() => over,
-            _ => &main,
-        };
+        let path = self.dir.join(format!("{name}.png"));
         let expected = if path.exists() {
-            Some((self.files.read)(path)?)
+            Some((self.files.read)(&path)?)
         } else {
             None
         };
@@ -256,20 +239,7 @@ impl References {
             return Ok(());
         }
         if self.writes(name) {
-            let Some(over) = over else {
-                return (self.files.write)(&main, actual);
-            };
-            let as_main = main.exists()
-                && compare(&(self.files.read)(&main)?, actual)
-                    .is_some_and(|report| report.passes());
-            if !as_main {
-                return (self.files.write)(&over, actual);
-            }
-            if over.exists() {
-                std::fs::remove_file(&over)
-                    .map_err(|error| format!("{}: {error}", over.display()))?;
-            }
-            return Ok(());
+            return (self.files.write)(&path, actual);
         }
         let Some(expected) = expected else {
             return Err(format!(
@@ -491,32 +461,6 @@ mod tests {
             .check("a", &flat(GREY, 32))
             .expect_err("another size");
         assert!(error.contains("32×1"), "{error}");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_folder_laid_over_has_only_what_differs() {
-        let dir = scratch("over");
-        let (main, over) = (dir.join("golden"), dir.join("golden/patched"));
-        let references = References::new(&main, dir.join("diff"), "UNSET_BLESS", FILES).over(&over);
-        let writing = references.clone().bless(true);
-        let (ours, theirs) = (flat([200, 100, 100, 255], 64), flat(GREY, 64));
-        write_png(&main.join("a.png"), &theirs).expect("a reference");
-        references
-            .check("a", &theirs)
-            .expect("no file over it: the first folder");
-
-        writing.check("a", &ours).expect("written over");
-        assert!(over.join("a.png").exists());
-        references.check("a", &ours).expect("the file laid over");
-        references
-            .check("a", &theirs)
-            .expect_err("the file laid over wins");
-        let kept = read_png(&main.join("a.png")).expect("the first folder");
-        assert_eq!(kept.rgba, theirs.rgba);
-
-        writing.check("a", &theirs).expect("the same again");
-        assert!(!over.join("a.png").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

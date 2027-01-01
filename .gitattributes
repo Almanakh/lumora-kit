@@ -1,3 +1,1 @@
 * text=auto eol=lf
-# Sheets for the workspace the crate is developed in, where iced is patched: no use to anybody else.
-/golden/patched export-ignore

@@ -1,10 +1,36 @@
 # Changelog
 
+## 0.3.0 — 2027-01-01
+
+The kit stands on [`lumora-iced`](https://crates.io/crates/lumora-iced) now, a fork of iced 0.14, and no longer on iced
+itself. What changes for a program:
+
+- In `Cargo.toml`: `iced = { package = "lumora-iced", version = "0.14" }`, and `iced_test` in the same way with
+  `lumora-iced-test`. In the code it is `iced` as before.
+- `parts::glass`, `surface::modal_blurred` and the words `opacity`, `filter`, `backdrop`, `rotate`, `scale`, `translate`,
+  `transform` and `origin` of `frame` and `flex` are always there. The feature `lumora-iced` is gone.
+- `clip` always cuts by the round corners.
+- `testing::golden::References::over` is gone: one kit has one set of reference frames.
+
+And what is new:
+
+- Panels of frosted glass over a picture. A `cast::Cast` whose desk has a `view` is painted as large as the window, so
+  the picture is sharp around the panels; the same picture out of focus is in the glass of its slab.
+- `Palette::sheer`: a display, a card, a tray and a field are glass too and let the panel through. Their colours are said
+  as before. `cast::laid` gives the film for a ground that an application paints itself, `cast::spots` the colours its
+  words have to read on, `cast::film` the film alone.
+- What covers something stays whole there: a layer of `layer::over` lets nothing through, and a chip that is on keeps its
+  plate. Over a desk with a picture `surface::risen` is a plate as the panels are.
+- A sample of such a look (`cast::sample`) shows the picture small, so that it is known there.
+- Nothing changes in a look that is not `sheer` and has no `view`.
+- A menu with nothing in it does not open: it was an empty strip. The press goes on to what lies behind, and a menu that
+  has lost all its rows while it was open closes. Rows that come in answer to the press, with `on_open` or a message of
+  the content, are waited for. A submenu with nothing in it is drawn as what cannot be used.
+
 ## 0.2.2 — 2027-01-01
 
-- The kit for [`lumora-iced`](https://crates.io/crates/lumora-iced), a fork of iced that can draw a part of a window into
-  a picture: the package `lumora-iced-kit`, the same code under another name, or the feature `lumora-iced` for a program
-  that takes the fork through `[patch.crates-io]`. On iced itself nothing changes.
+- The feature `lumora-iced`, for a program that takes [`lumora-iced`](https://crates.io/crates/lumora-iced), a fork of iced
+  that can draw a part of a window into a picture, through `[patch.crates-io]`. On iced itself nothing changes.
 - With it `frame` and every box of `flex` have `opacity`, `filter`, `backdrop`, `rotate`, `scale`, `translate`,
   `transform` and `origin`, done to the box with all that is in it, as in a browser; what is turned is pressed where it is
   seen. `clip` cuts by the round corners.

@@ -82,6 +82,10 @@ pub struct Palette {
     /// The material of the panels as one sheet of the window ([`crate::cast`]); `None` — panels are
     /// filled with their colour.
     pub cast: Option<Cast>,
+    /// What lies on a panel is glass too: a display, a card, a tray let it through ([`crate::cast::laid`]). For
+    /// panels with something to see behind them, which the displays would cover. It holds the darkest and the
+    /// lightest spot of the panels ([`Cast::ends`]); `None` — a display is its plain colour.
+    pub sheer: Option<Span>,
     /// The dresses of the places that lie apart from the panels ([`Place`]); `None` — they look as
     /// the panels do.
     pub places: Option<&'static Places>,
@@ -111,6 +115,7 @@ impl Palette {
             series_chroma: 1.0,
             empty: None,
             cast: None,
+            sheer: None,
             places: None,
             flat: false,
         }
@@ -132,6 +137,7 @@ impl Palette {
             series_chroma: 1.0,
             empty: None,
             cast: None,
+            sheer: None,
             places: None,
             flat: false,
         }
@@ -500,6 +506,11 @@ impl Look {
     /// The cast panels are cut from now; `None` — they are flat.
     pub fn sheet(&self) -> Option<Cast> {
         self.palette.cast.filter(|_| self.choice.sheets)
+    }
+
+    /// [`Palette::sheer`] as it is now: with materials off there is nothing behind a display to see.
+    pub(crate) fn sheer(&self) -> Option<Span> {
+        self.palette.sheer.filter(|_| self.choice.sheets)
     }
 }
 

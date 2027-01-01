@@ -1,8 +1,5 @@
 //! What is done to a box as to one picture, with all that is in it: `opacity`, `filter`, `transform`, a
 //! round `overflow: hidden`; and to what lies under it: `backdrop-filter`.
-//!
-//! It takes an iced that can draw a part of a window into a picture, which is `lumora-iced`; with the
-//! other one `effects_none.rs` stands here and does nothing.
 
 use iced::advanced::Renderer as _;
 use iced::advanced::renderer::{Filter, Group};

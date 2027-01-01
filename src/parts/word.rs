@@ -1752,13 +1752,9 @@ mod tests {
     use super::*;
 
     /// A lit word half under the edge of a clipping list: its light and shadow stop at the edge
-    /// as its plate does. The software renderer of iced 0.14.1 draws the shadow of a quad with no
-    /// mask: only the patched build (`LUMORA_KIT_TEXT`, as the reference sheets) cuts it.
+    /// as its plate does.
     #[test]
     fn a_lit_word_cut_by_its_list_keeps_its_light_inside() {
-        if !std::env::var("LUMORA_KIT_TEXT").is_ok_and(|set| set == "patched") {
-            return;
-        }
         crate::testing::update(|choice| choice.glow = 100);
         let ground = crate::scheme::with(|look| look.materials.raise);
         let (width, height, edge) = (80usize, 80usize, 30usize);

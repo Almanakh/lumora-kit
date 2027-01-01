@@ -662,15 +662,12 @@ impl<M> Div<'_, M> {
     }
 
     /// What does not fit in the box is not seen, and does not keep it from being smaller
-    /// (`overflow: hidden`). With `lumora-iced` its round corners cut it too. iced itself cuts only along
-    /// straight lines: there a picture in a round corner gets a [`radius`](Self::radius) of its own, less
-    /// the line around it.
+    /// (`overflow: hidden`); its round corners cut it too.
     pub fn clip(mut self) -> Self {
         self.rules.clip = true;
         self
     }
 
-    #[cfg(feature = "lumora-iced")]
     crate::parts::frame::effects::words!(rules.skin.effects);
 }
 

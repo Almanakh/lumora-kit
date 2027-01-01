@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "the colours of the test itself")]
+
 use std::borrow::Cow;
 
 use iced::advanced::clipboard;
@@ -395,5 +397,180 @@ fn the_ends_hold_the_light_of_the_plate() {
     assert!(lit.light.r > bare.light.r && lit.dark.r < bare.dark.r);
     look::set(look_of(Some(cast(&ROUGH)), true));
     look::with(|look| assert_eq!(look.ground, lit));
+    look::reset(look_of(None, true));
+}
+
+/// A desk with a picture on it.
+pub(super) static RIDGES: Recipe = {
+    let mut desk = Recipe::flat([20.0, 20.0, 20.0]);
+    desk.view = Some(lumora_fx::sheet::View::Ridges {
+        sky: [[30.0, 40.0, 60.0], [60.0, 80.0, 110.0]],
+        glow: [220.0, 140.0, 100.0],
+        sun: [0.5, 0.4],
+        power: 0.7,
+        mist: [110.0, 125.0, 150.0],
+        near: [10.0, 12.0, 18.0],
+        count: 5,
+        stand: [0.4, 0.95],
+        seed: 3,
+    });
+    desk
+};
+
+/// The look of a window of glass over a picture.
+fn glass(sheets: bool) -> Look {
+    let cast = Cast {
+        desk: &RIDGES,
+        ..cast(&ROUGH)
+    };
+    let mut palette = Palette {
+        sheer: Some(cast.ends()),
+        ..look_of(Some(cast), sheets).palette
+    };
+    palette.tokens.panel = tone(ROUGH.tone);
+    let options = Options {
+        sheets,
+        ..Options::default()
+    };
+    Look::build(palette, options)
+}
+
+fn near(a: Color, b: Color) -> bool {
+    let [a, b] = [a, b].map(Color::into_rgba8);
+    (a.iter().zip(b)).all(|(a, b)| a.abs_diff(b) <= 1)
+}
+
+/// A film over what it was made for is the colour asked for, and there is no thinner one: one of its channels is
+/// black or white.
+#[test]
+fn a_film_gives_its_colour() {
+    let grey = |v: u8| Color::from_rgb8(v, v, v);
+    let (panel, warm) = (Color::from_rgb8(47, 50, 56), Color::from_rgb8(200, 90, 40));
+    for (under, color) in [
+        (panel, Color::from_rgb8(22, 25, 31)),
+        (panel, Color::from_rgb8(70, 74, 82)),
+        (panel, warm),
+        (warm, panel),
+        (grey(255), grey(240)),
+        (grey(0), grey(12)),
+    ] {
+        let film = film(under, color);
+        let seen = crate::state::over(film, under);
+        assert!(near(seen, color), "{under:?} {color:?}: {seen:?}");
+        let ends = [film.r, film.g, film.b];
+        assert!(
+            ends.iter().any(|end| *end < 1e-3 || *end > 1.0 - 1e-3),
+            "{film:?}"
+        );
+    }
+    assert_eq!(
+        film(panel, panel).a,
+        0.0,
+        "nothing is laid on its own colour"
+    );
+    let see_through = Color::WHITE.scale_alpha(0.1);
+    assert_eq!(film(panel, see_through), see_through);
+}
+
+/// On glass a ground lets the panel through and is still its colour over the plain tone of it; words are asked
+/// to read on every spot. With materials off, and in any other look, it is the colour itself.
+#[test]
+fn what_lies_on_glass_lets_it_through() {
+    let asked = || {
+        let look = look::with(|look| *look);
+        let color = look.colors.workspace;
+        (laid(color), color, look.colors.panel, spots(color))
+    };
+    look::set(glass(true));
+    let (film, color, panel, [flat, dark, light]) = asked();
+    assert!(film.a > 0.0 && film.a < 1.0, "{film:?}");
+    assert!(near(crate::state::over(film, panel), color));
+    assert_eq!(flat, color);
+    assert!(dark.r < color.r && light.r > color.r, "{dark:?} {light:?}");
+    for look in [glass(false), look_of(Some(cast(&ROUGH)), true)] {
+        look::set(look);
+        let (laid, color, _, spots) = asked();
+        assert_eq!((laid, spots), (color, [color; 3]));
+    }
+    look::reset(look_of(None, true));
+}
+
+/// A plain desk is light alone and is painted small; one with a picture is as sharp as the window.
+#[test]
+fn a_desk_with_a_picture_is_as_large_as_the_window() {
+    let size = |desk| {
+        let order = Order {
+            cast: Cast {
+                desk,
+                ..cast(&ROUGH)
+            },
+            size: [200, 120],
+            scale: 1.0,
+        };
+        let sheet = order.paint(&AtomicBool::new(false)).expect("painted");
+        match sheet.desk {
+            Handle::Rgba { width, height, .. } => [width, height],
+            _ => panic!("pixels"),
+        }
+    };
+    assert_eq!(size(&DESK_TONE), DESK);
+    assert_eq!(size(&RIDGES), [200, 120]);
+}
+
+/// The panel that rises from the last line stands on the desk; where there is a picture on the desk it is a plate
+/// of the material, and its words do not lie on the picture.
+#[test]
+fn over_a_picture_a_risen_panel_is_a_plate() {
+    inline(true);
+    let risen = || {
+        let room = iced::widget::Space::new()
+            .width(Length::Fill)
+            .height(Length::Fill);
+        crate::body::body(container(crate::parts::surface::risen(room, None)).padding(20))
+    };
+    let rough_at = |look| {
+        look::set(look);
+        let (frame, _) = Window::new().frame(risen());
+        colours(&frame)
+    };
+    assert_eq!(
+        rough_at(look_of(Some(cast(&ROUGH)), true)),
+        1,
+        "the plain desk"
+    );
+    assert!(rough_at(glass(true)) > 10, "the texture of the panels");
+    assert_eq!(rough_at(glass(false)), 1, "no pictures, no plate of them");
+    inline(false);
+    look::reset(look_of(None, true));
+}
+
+/// What is laid over something is whole on glass too: nothing under it shows through.
+#[test]
+fn a_layer_over_something_is_not_see_through() {
+    inline(true);
+    look::set(glass(true));
+    let plate = |over: bool| {
+        let card = || {
+            let room = iced::widget::Space::new().width(200).height(120);
+            crate::parts::card::card(room).into()
+        };
+        let room = iced::widget::Space::new().width(200).height(120);
+        let under = crate::parts::frame::frame(room).background(Color::from_rgb8(250, 60, 60));
+        let content = if over {
+            crate::layer::over(under, Some(card()))
+        } else {
+            iced::widget::stack![under, card()].into()
+        };
+        let (frame, _) = Window::new().frame(crate::body::body(container(content).padding(20)));
+        pixel(&frame, 120, 80)
+    };
+    let card = look::with(|look| look.colors.card).into_rgba8();
+    let (through, whole) = (plate(false), plate(true));
+    assert!(
+        through[0] > card[0] + 30,
+        "a card alone is glass: {through:?}"
+    );
+    assert_eq!(whole, [card[0], card[1], card[2]]);
+    inline(false);
     look::reset(look_of(None, true));
 }

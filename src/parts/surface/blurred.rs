@@ -11,7 +11,7 @@ use iced::{Element, Filter, Length, Rectangle, Renderer, Size, Theme, mouse};
 use super::{Dim, over};
 
 /// [`modal`](super::modal) over a page that goes out of focus by `blur` points as it dims: 4 is enough
-/// to take the eye off it, from 12 on it is not read at all. It needs `lumora-iced`.
+/// to take the eye off it, from 12 on it is not read at all.
 #[doc(alias("backdrop-filter", "backdrop-blur"))]
 pub fn modal_blurred<'a, M: 'a>(framed: impl Into<Element<'a, M>>, blur: f32) -> Element<'a, M> {
     over(stack![

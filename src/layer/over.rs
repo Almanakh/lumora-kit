@@ -25,12 +25,20 @@ pub fn over<'a, M: 'a>(
 ) -> Element<'a, M> {
     match content {
         None => base.into(),
-        content => Element::new(Over {
+        Some(content) => Element::new(Over {
             base: base.into(),
-            content,
+            content: Some(solid(content)),
             comes: false,
         }),
     }
+}
+
+/// `content` in a look without glass ([`Palette::sheer`](crate::scheme::Palette::sheer)): what covers something
+/// does not let it through.
+fn solid<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    crate::scheme::scope(content)
+        .vars(|vars| vars.palette.sheer = None)
+        .into()
 }
 
 /// [`over`] for a plate that opens over its place: a list under a name, a picker. Keep it in the

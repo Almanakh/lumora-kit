@@ -4,7 +4,8 @@
 //! A menu is a list of [`Entry`]: an item (label, keys at the right, a tick, an icon, a note, a
 //! tip), a caption of a group, a gap or a rule between groups, a submenu, a row with a field. The
 //! keys go through it: ↑ ↓ pass what cannot be used, Enter takes, → opens a submenu or goes to the
-//! next menu of a bar, ← goes back, Esc closes. A list of more than twelve items lies in a scroll
+//! next menu of a bar, ← goes back, Esc closes. A menu with nothing to read in it does not open, and a
+//! submenu with nothing in it cannot be used. A list of more than twelve items lies in a scroll
 //! with the kit's bar and opens at its current value; it can have a search row at the top
 //! ([`Entry::search`]). A list the window opens and drives itself is a [`list()`].
 //!

@@ -34,9 +34,7 @@ use crate::theme::{self, LightMode};
 use lumora_fx::material::{Halo, Panel};
 use lumora_fx::slab::Slab;
 
-#[cfg(feature = "lumora-iced")]
 mod blurred;
-#[cfg(feature = "lumora-iced")]
 pub use blurred::modal_blurred;
 
 /// How far inside the edge of the shape the content lies, at the sides (`x`) and
@@ -267,7 +265,7 @@ pub fn screen<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         screen_radius(),
         iced::widget::container(content).style(|_| iced::widget::container::Style {
             text_color: Some(theme::text()),
-            background: Some(theme::workspace().into()),
+            background: Some(crate::cast::laid(theme::workspace()).into()),
             border: iced::border::rounded(screen_radius()),
             ..iced::widget::container::Style::default()
         }),
@@ -866,7 +864,9 @@ fn said<'a, M: Clone + 'a>(message: Option<M>) -> Option<Box<dyn Fn() -> M + 'a>
 /// ([`Place::Desk`](crate::scheme::Place)); plain words take the ink of that place by themselves.
 /// `on_press` is as in [`panel`].
 ///
-/// In a window that lies on its scene it is a plate of glass, one with the plates of the line.
+/// In a window that lies on its scene it is a plate of glass, one with the plates of the line. In a window with
+/// a picture around the panels ([`View`](lumora_fx::sheet::View)) it is a plate as they are: its words would
+/// lie on the picture.
 pub fn risen<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     on_press: Option<M>,
@@ -884,6 +884,8 @@ pub fn risen<'a, M: Clone + 'a>(
             ZIndex::Base,
         )
     };
+    let pictured = look::with(|look| look.sheet()).is_some_and(|cast| cast.desk.view.is_some());
+    let skin = if pictured { cut(skin) } else { skin };
     Element::new(Surface {
         content: content.into(),
         skin,

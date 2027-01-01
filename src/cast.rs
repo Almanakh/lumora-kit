@@ -21,9 +21,6 @@
 //! **Where a panel may lie.** The picture lies on the window, so a panel with a sheet does not go
 //! inside a scrolled area: the picture would scroll with it. A panel that a movement carries takes
 //! its piece along, and it fits its place again when the movement ends.
-//!
-//! iced's own software renderer (0.14) cuts a picture with square corners; the graphics card
-//! rounds them.
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,7 +47,7 @@ pub struct Cast {
     /// The material of the panels: tone, texture, the light of the window.
     pub slab: &'static Recipe,
     /// The window under the panels: a tone and soft light. It is painted small and stretched, so a
-    /// texture does not show.
+    /// texture does not show; with a [`view`](Recipe::view) it is painted as large as the window.
     pub desk: &'static Recipe,
     /// The light and the edge of a single panel.
     pub plate: Slab,
@@ -110,6 +107,65 @@ pub(crate) fn tone([r, g, b]: Rgb) -> Color {
     Color { r, g, b, a: 1.0 }
 }
 
+/// A ground as it is laid on what is under it. In a window of glass
+/// ([`Palette::sheer`](look::Palette::sheer)) that is a film, the thinnest that makes `color` of the colour
+/// under it: the panel and what is behind it are seen through a display, a card or a tray. Everywhere else,
+/// and while materials are off, it is `color` itself.
+///
+/// Under a ground lies that of its place ([`Place`](crate::scheme::Place)), and under the ground of the place
+/// itself, the panel. Words and lines still count with `color`: that is what the film gives on the plain tone
+/// of a panel. [`spots`] tells what it gives on the rest of it.
+pub fn laid(color: Color) -> Color {
+    look::with(|look| laid_in(look, color))
+}
+
+/// [`laid`] in the look `look`.
+pub(crate) fn laid_in(look: &look::Look, color: Color) -> Color {
+    if look.sheer().is_none() {
+        return color;
+    }
+    let here = look.colors.panel;
+    let panel = (look.palette.places).map_or(here, |places| places.panel.tokens.panel);
+    film(if color == here { panel } else { here }, color)
+}
+
+/// What is seen of the ground `color` when it is laid: itself, and on glass ([`laid`]) also its darkest and its
+/// lightest spot. An ink that is fitted to a ground is fitted to all of them.
+pub fn spots(color: Color) -> [Color; 3] {
+    look::with(|look| {
+        let film = laid_in(look, color);
+        look.sheer().map_or([color; 3], |Span { dark, light }| {
+            [
+                color,
+                crate::state::over(film, dark),
+                crate::state::over(film, light),
+            ]
+        })
+    })
+}
+
+/// The thinnest film that makes `color` of `under`: black or white as far as the two agree on it, with the
+/// rest of the tint in it.
+pub fn film(under: Color, color: Color) -> Color {
+    let pairs = [(under.r, color.r), (under.g, color.g), (under.b, color.b)];
+    let share = pairs
+        .iter()
+        .map(|(from, to)| {
+            let room = if to < from { *from } else { 1.0 - from };
+            (to - from).abs() / room.max(f32::EPSILON)
+        })
+        .fold(0.0, f32::max)
+        .min(1.0);
+    if color.a < 1.0 {
+        return color;
+    }
+    if share <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let [r, g, b] = pairs.map(|(from, to)| (from + (to - from) / share).clamp(0.0, 1.0));
+    Color { r, g, b, a: share }
+}
+
 /// Threads a sheet is painted on.
 const THREADS: usize = 2;
 
@@ -119,7 +175,7 @@ pub const REST: Duration = Duration::from_millis(150);
 /// How often a window looks whether its sheet is ready.
 const POLL: Duration = Duration::from_millis(8);
 
-/// The picture of the window under the panels, pixels: light is smooth.
+/// The picture of the window under the panels, pixels, where nothing but light is on it: light is smooth.
 const DESK: [u32; 2] = [128, 72];
 
 /// What is painted: the cast for a window of `size` pixels, `scale` pixels to a point.
@@ -138,11 +194,17 @@ impl Order {
             .cast
             .slab
             .bake_until(Area::window(w, h, self.scale), THREADS, stop)?;
-        let desk = self.cast.desk.bake(Area::window(DESK[0], DESK[1], 1.0), 1);
+        let (area, threads) = if self.cast.desk.view.is_some() {
+            (Area::window(w, h, self.scale), THREADS)
+        } else {
+            (Area::window(DESK[0], DESK[1], 1.0), 1)
+        };
+        let [across, down] = area.size();
+        let desk = self.cast.desk.bake_until(area, threads, stop)?;
         Some(Sheet {
             order: self,
             slab: Handle::from_rgba(w, h, slab),
-            desk: Handle::from_rgba(DESK[0], DESK[1], desk),
+            desk: Handle::from_rgba(across, down, desk),
         })
     }
 }
@@ -181,10 +243,10 @@ struct Press {
     failed: Option<Order>,
     /// The size the window has now and since when, while its sheet is of another size.
     resting: Option<([u32; 2], f32, Instant)>,
-    /// Where the window lay when it was drawn last, and the hold on its picture: while it lives,
-    /// the renderer keeps the picture.
+    /// Where the window lay when it was drawn last, and the hold on its pictures, the panels' and the desk's:
+    /// while it lives, the renderer keeps them.
     window: Rectangle,
-    held: Option<Allocation>,
+    held: Option<[Allocation; 2]>,
     /// The coming look the application has been told about: it is told once.
     told: Option<Cast>,
 }
@@ -403,7 +465,9 @@ pub(crate) fn lay(renderer: &mut iced::Renderer, window: Rectangle) -> Option<Ha
             .map(|sheet| (sheet.slab.clone(), sheet.desk.clone()))?;
         // A large picture that is only drawn is loaded behind the frame, and the first frames are
         // left without it.
-        press.held = renderer.load_image(&slab).ok();
+        press.held = (renderer.load_image(&slab).ok())
+            .zip(renderer.load_image(&desk).ok())
+            .map(|(slab, desk)| [slab, desk]);
         press.held.is_some().then_some(desk)
     })
 }

@@ -239,6 +239,8 @@ struct Opened<'a, Message> {
     /// The menu has a search above its rows ([`super::Entry::search`]), and what empties it when
     /// the menu closes.
     search: Option<Option<Message>>,
+    /// There is nothing to read in the menu: it does not open.
+    nothing: bool,
 }
 
 impl<Message> Opened<'_, Message> {
@@ -263,6 +265,7 @@ impl<'a, Message: Clone + 'a> Lazy<'a, Message> {
                 current: super::entry::current_of(&entries).filter(|_| one_choice),
                 checked: super::entry::checked_of(&entries),
                 search: super::entry::search_of(&entries),
+                nothing: super::entry::nothing_in(&entries),
                 menu: super::entry::list(entries, from, fixed),
             }
         })
@@ -335,6 +338,11 @@ impl<'a, Message: Clone + 'a> ContextMenu<'a, Message> {
             on_open: None,
         }
     }
+
+    /// Whether the menu has anything to open with; one that `waits` may be given it by the next view.
+    fn opens(&mut self, tree: &mut Tree, waits: bool) -> bool {
+        waits || !self.menu.ready(tree).nothing
+    }
 }
 
 impl<'a, Message: 'a> ContextMenu<'a, Message> {
@@ -357,7 +365,7 @@ impl<'a, Message: 'a> ContextMenu<'a, Message> {
     }
 
     /// What to say when the menu opens, by the mouse, a key or its name: the window reads what the
-    /// menu is to show then, not with every view.
+    /// menu is to show then, not with every view. Nothing came in answer, and the menu closes.
     #[must_use]
     pub fn on_open(mut self, message: Message) -> Self {
         self.on_open = Some(message);
@@ -483,6 +491,8 @@ struct State {
     searching: bool,
     /// The menu has opened and has not said so yet ([`ContextMenu::on_open`]).
     untold: bool,
+    /// The menu has been open for a frame with nothing in it.
+    waited: bool,
 }
 
 impl State {
@@ -491,8 +501,17 @@ impl State {
     fn open_at(&mut self, at: Point, by_mouse: bool) {
         self.open = Some(at);
         self.untold = true;
+        self.waited = false;
         self.plate.snap(!by_mouse);
         self.plate.come();
+    }
+
+    /// The menu is closed, and keeps nothing of how it was.
+    fn shut(&mut self) {
+        self.open = None;
+        self.selected = None;
+        self.searching = false;
+        self.plate.snap(false);
     }
 }
 
@@ -582,6 +601,20 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         if state.open.is_none() && !cursor.is_over(layout.bounds()) {
             state.quiet = false;
         }
+        // Open with nothing in it: not on the screen ([`Widget::overlay`]). Its first frame says that it
+        // has opened; by the second the window has answered with a new view, or no rows come at all.
+        if state.open.is_some()
+            && let Event::Window(iced::window::Event::RedrawRequested(_)) = event
+            && self.menu.ready(&mut tree.children[1]).nothing
+        {
+            if state.waited {
+                state.shut();
+            } else {
+                state.waited = true;
+                tell_open(state, self.on_open.as_ref(), shell);
+                shell.request_redraw();
+            }
+        }
         // The focus of the keys on a closed field: Enter or ↓ opens the menu at the current value, as
         // an ask by name does ([`open_dropdown`]); Esc and a press outside take the focus away. Space
         // is not taken: the program may use it. An open menu takes the keys itself.
@@ -593,7 +626,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                     ..
                 }) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => {
                     match named {
-                        Named::Enter | Named::ArrowDown => {
+                        Named::Enter | Named::ArrowDown
+                            if self.opens(&mut tree.children[1], self.on_open.is_some()) =>
+                        {
                             let bounds = layout.bounds();
                             let bottom = bottom(below, bounds);
                             state.open_at(Point::new(bounds.x, bottom), false);
@@ -656,9 +691,14 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         } else {
             mouse::Button::Right
         };
+        // The press is a message already, of the content or of the menu: what is to be in the menu may come
+        // with the view that answers it.
+        let waits = self.on_open.is_some() || !shell.is_empty();
         if let Event::Mouse(mouse::Event::ButtonPressed(pressed)) = event
             && *pressed == button
             && let Some(at) = cursor.position_over(layout.bounds())
+            // With nothing to open the press goes on, as if there were no menu here.
+            && self.opens(&mut tree.children[1], waits)
         {
             let bounds = layout.bounds();
             let at = if self.dropdown {
@@ -897,7 +937,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         } else {
             None
         };
-        let menu = state.open.map(|at| {
+        let open = (state.open).filter(|_| !self.menu.ready(menu_tree).nothing);
+        let menu = open.map(|at| {
             let opened = self.menu.ready(menu_tree);
             overlay::Element::new(Box::new(Menu {
                 // A scroll moves the content: the menu is where it is seen.
@@ -1048,14 +1089,11 @@ impl<Message: Clone> Menu<'_, '_, Message> {
         if let Some(message) = edit {
             shell.publish(message.clone());
         }
-        self.state.searching = false;
-        self.state.open = None;
-        self.state.plate.snap(false);
+        self.state.shut();
         // A submenu closes with its menu: opened again, the menu has none.
         for sub in self.subs() {
             sub.shut();
         }
-        self.state.selected = None;
         shell.invalidate_layout();
         shell.request_redraw();
     }

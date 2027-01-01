@@ -872,8 +872,22 @@ impl Case {
             return None;
         }
         let off = self.flat(look, State::Rest);
-        let (rests, middle) = self.lies(look);
+        let (rests, middle) = match self.own_plate(look) {
+            Some(plate) => (Grounds::of(&[plate]), plate),
+            None => self.lies(look),
+        };
         state::own_tint(look, look.materials.t1, fill.share, (&rests, middle), off)
+    }
+
+    /// The plate that stays under a part when it goes on, where the panel is glass
+    /// ([`Palette::sheer`](crate::scheme::Palette::sheer)): a tint of the words alone would let through what is
+    /// behind the panel, and no share of it reads on a dark spot and on a light one. `None` — the tint lies on
+    /// the panel.
+    fn own_plate(self, look: &Look) -> Option<Color> {
+        look.sheer()?;
+        // One that is off on a tint of its words too has no plate.
+        let fill = (self.style(State::Rest).fill).filter(|fill| fill.name != Name::T1)?;
+        Some(self.colour(look, State::Rest, fill)).filter(|plate| plate.a >= 1.0)
     }
 
     /// `want` moved until it reads at `floor` : 1 on everything it lies on in this state of on.
@@ -925,6 +939,17 @@ impl Case {
             crate::scheme::worn::colour(look, asked, || self.work_colour(look, state, tint))
         } else {
             self.work_colour(look, state, tint)
+        }
+    }
+
+    /// The fill of the box as it is laid: on glass a tray and a card are films ([`crate::cast::laid`]). A field
+    /// that is typed in stays whole: it may lie on a picture, as the field of a new name does on a clip.
+    fn laid(self, look: &Look, state: State, tint: Tint) -> Color {
+        let colour = self.colour(look, state, tint);
+        match tint.name {
+            Name::Tray if self.part == Part::Field && state.is_on() => colour,
+            Name::Tray | Name::Card => crate::cast::laid_in(look, colour),
+            _ => colour,
         }
     }
 
@@ -1014,13 +1039,17 @@ impl Case {
             Name::ChipRing => crate::parts::word::rest_ring_of(look),
             Name::ChipRingOn => crate::parts::word::ring_of(look),
         };
-        let share = if tint.name == Name::T1 && self.style(state).fill == Some(tint) {
-            self.own_tint(look, state.is_on())
-                .map_or(tint.share, |(share, _)| share)
-        } else {
-            tint.share
-        };
-        colour.scale_alpha(share)
+        if tint.name != Name::T1 || self.style(state).fill != Some(tint) {
+            return colour.scale_alpha(tint.share);
+        }
+        let share = self
+            .own_tint(look, state.is_on())
+            .map_or(tint.share, |(share, _)| share);
+        let tint = colour.scale_alpha(share);
+        match self.own_plate(look).filter(|_| state.is_on()) {
+            Some(plate) => state::over(tint, plate),
+            None => tint,
+        }
     }
 
     /// The colour of its tone; without one, of the secondary words.
@@ -1392,7 +1421,7 @@ impl Case {
                         to: bottom.scale_alpha(share),
                     }
                 }
-                Some(tint) => Flat::One(self.colour(look, state, tint)),
+                Some(tint) => Flat::One(self.laid(look, state, tint)),
             },
             ring: ring.map(|tint| match tint.name {
                 // On a border the tone is a line, not a layer: the colour of the words.
@@ -1532,6 +1561,36 @@ mod tests {
                 assert!(contrast(Color::WHITE, state::over(circle, lit)) >= TEXT_MIN);
             });
         }
+    }
+
+    /// Where panels are glass over a picture, a chip that goes on keeps its plate and is a lighter one: no share
+    /// of white alone is seen on a dark spot and reads on a light one.
+    #[test]
+    fn a_chosen_chip_on_glass_is_a_plate() {
+        let chip = Case::from(Part::Chip);
+        crate::scheme::with(|look| {
+            let mut look = *look;
+            let (dark, light) = (
+                crate::theme::mix(look.colors.panel, Color::BLACK, 0.7),
+                crate::theme::mix(look.colors.panel, Color::WHITE, 0.4),
+            );
+            look.ground = crate::scheme::Span { dark, light };
+            look.palette.sheer = Some(look.ground);
+            let fill = |look: &Look, state: State| {
+                let tint = chip.style(state).fill.expect("a fill");
+                chip.colour(look, state, tint)
+            };
+            let (off, on) = (fill(&look, State::Rest), fill(&look, State::On));
+            assert!(on.a >= 1.0, "{on:?}");
+            assert!(
+                contrast(on, off) >= state::NEUTRAL_ON_APART,
+                "{on:?} {off:?}"
+            );
+            assert!(contrast(chip.ink(&look, State::On), on) >= TEXT_MIN);
+            // Materials are off: nothing is behind the panel, and the chip is as in any look.
+            look.choice.sheets = false;
+            assert!(fill(&look, State::On).a < 1.0);
+        });
     }
 
     /// On a panel of a middle tone every word is one ink; on a light plate there the words of a

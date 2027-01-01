@@ -582,63 +582,9 @@ impl<M> Ground<'_, M> {
     }
 }
 
-/// The picture made last.
+/// The picture made last, with what it was made for.
 #[derive(Default)]
-struct Kept(RefCell<Option<Made>>);
-
-/// A picture, with what it was made for.
-struct Made {
-    gradient: Gradient,
-    radius: Radius,
-    size: Size<u32>,
-    handle: Handle,
-}
-
-/// `picture` with round corners, `radius` in its own points. They are cut in the picture and not asked of
-/// the renderer: the one that draws without a graphics card leaves the corners of a picture square.
-fn rounded(picture: Picture, radius: Radius) -> Picture {
-    let (width, height) = (picture.width as f32, picture.height as f32);
-    let [top_left, top_right, bottom_right, bottom_left] =
-        <[f32; 4]>::from(radius).map(|corner| corner.max(0.0));
-    // Corners that meet are made smaller together, as in CSS.
-    let fit = [
-        width / (top_left + top_right),
-        width / (bottom_left + bottom_right),
-        height / (top_left + bottom_left),
-        height / (top_right + bottom_right),
-    ];
-    let fit = fit.into_iter().fold(1.0, f32::min);
-    let mut points = picture.pixels().to_vec();
-    let corners = [
-        (top_left, false, false),
-        (top_right, true, false),
-        (bottom_right, true, true),
-        (bottom_left, false, true),
-    ];
-    for (radius, right, bottom) in corners {
-        let radius = radius * fit;
-        let side = |of: u32| (radius.ceil() as u32).min(of);
-        for row in 0..side(picture.height) {
-            for column in 0..side(picture.width) {
-                let far = |at: u32| (radius - at as f32 - 0.5).max(0.0);
-                let inside = (radius - far(row).hypot(far(column)) + 0.5).clamp(0.0, 1.0);
-                let x = if right {
-                    picture.width - 1 - column
-                } else {
-                    column
-                };
-                let y = if bottom {
-                    picture.height - 1 - row
-                } else {
-                    row
-                };
-                let alpha = &mut points[4 * (y as usize * picture.width as usize + x as usize) + 3];
-                *alpha = (f32::from(*alpha) * inside).round() as u8;
-            }
-        }
-    }
-    Picture::from_rgba(picture.width, picture.height, points)
-}
+struct Kept(RefCell<Option<(Gradient, Size<u32>, Handle)>>);
 
 /// No picture is larger, in points of the screen: up to here the renderer takes one within the frame.
 const MOST: f32 = 500_000.0;
@@ -657,22 +603,14 @@ impl<M> Ground<'_, M> {
             return None;
         }
         let mut kept = kept.0.borrow_mut();
-        let ready = kept.take().filter(|made| {
-            made.gradient == self.gradient && made.radius == self.radius && made.size == wanted
-        });
-        let made = kept.insert(ready.unwrap_or_else(|| {
-            let mut picture = self.gradient.picture(size, scale);
-            if self.radius != Radius::default() {
-                picture = rounded(picture, self.radius * scale);
-            }
-            Made {
-                gradient: self.gradient.clone(),
-                radius: self.radius,
-                size: wanted,
-                handle: picture.handle,
-            }
+        let ready = kept
+            .take()
+            .filter(|(gradient, size, _)| *gradient == self.gradient && *size == wanted);
+        let (_, _, handle) = kept.insert(ready.unwrap_or_else(|| {
+            let picture = self.gradient.picture(size, scale);
+            (self.gradient.clone(), wanted, picture.handle)
         }));
-        Some(made.handle.clone())
+        Some(handle.clone())
     }
 }
 
@@ -780,7 +718,7 @@ impl<M> Widget<M, Theme, Renderer> for Ground<'_, M> {
                     handle,
                     filter_method: FilterMethod::Linear,
                     rotation: iced::Radians(0.0),
-                    border_radius: Radius::default(),
+                    border_radius: self.radius,
                     opacity: 1.0,
                     snap: true,
                 },

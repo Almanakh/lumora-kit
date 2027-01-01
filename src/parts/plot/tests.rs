@@ -778,8 +778,7 @@ fn a_picture_of_what_is_off_goes_toward_the_ground() {
     assert_eq!(differ(off(false), off(true)), 0);
 }
 
-/// iced prepares the words of a ready drawing once and cuts them by the place they were seen in: a
-/// screen that was half in sight and then whole has all its words still.
+/// A screen that was half in sight and then whole has all its words, though its drawing is the same one.
 #[test]
 fn a_screen_that_comes_in_sight_has_its_words_on_wgpu() {
     let _turn = testing::gpu_turn("wgpu");
@@ -807,37 +806,4 @@ fn worded() -> Plot<'static, Said> {
         .level(0.2, "low")
         .level(0.8, "high")
         .guide(0.5, "mid")
-}
-
-/// The same without a graphics card: more in sight is a new drawing, and as much or less is not.
-#[test]
-fn more_in_sight_is_drawn_anew() {
-    let part = Screen {
-        plot: worded(),
-        spots: Vec::new(),
-    };
-    let (mut kept, state) = (Kept::default(), State::default());
-    let renderer = testing::renderer("tiny-skia").expect("tiny-skia without a window");
-    let made = [40.0, 40.0, 120.0, 60.0].map(|height| {
-        let seen = Rectangle::with_size(Size::new(TALL.width, height));
-        let made = std::cell::Cell::new(false);
-        let drawing = part.drawing(&state, Rectangle::with_size(TALL));
-        let (_, ready) = kept.ready(drawing, seen);
-        let _ = ready.draw(&renderer, TALL, |_| made.set(true));
-        made.get()
-    });
-    assert_eq!(made, [true, false, true, false]);
-}
-
-/// A screen that moves with its panel is not drawn anew: as much of it is in sight as before.
-#[test]
-fn a_screen_that_moves_is_as_much_in_sight() {
-    let window = Rectangle::with_size(Size::new(1920.0, 1080.0));
-    let at = |y: f32| in_sight(Rectangle::new(Point::new(0.3, y), TALL), window);
-    let whole = Rectangle::with_size(TALL);
-    for step in 0..800 {
-        assert_eq!(at(step as f32 * 1.07), whole);
-    }
-    assert!(at(-20.0).is_within(&whole) && !whole.is_within(&at(-20.0)));
-    assert_eq!(at(-200.0), Rectangle::default());
 }

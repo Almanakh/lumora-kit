@@ -314,7 +314,6 @@ fn a_button_keeps_its_word() {
 
 /// Every box in one that is turned or moved is pressed where it is seen; and what is moved lies over the
 /// next box, as with a height of its own.
-#[cfg(feature = "lumora-iced")]
 #[test]
 fn a_turned_or_moved_box_is_pressed_where_it_is_seen() {
     let moved = |x| {
@@ -334,7 +333,6 @@ fn a_turned_or_moved_box_is_pressed_where_it_is_seen() {
 }
 
 /// Half of a box of boxes is the mean of it and of nothing at every point, and its corners cut them.
-#[cfg(feature = "lumora-iced")]
 #[test]
 fn the_effects_are_of_the_box_with_those_in_it() {
     let size = Size::new(60.0, 40.0);

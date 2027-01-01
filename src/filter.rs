@@ -12,8 +12,9 @@
 //! only shows it. Colours of half a million points are changed in some milliseconds, a wide blur of them
 //! takes about a tenth of a second. The same steps change one colour with [`Filter::color`].
 //!
-//! It is for pictures and colours, whose points are known. What lies under a part of a living window is
-//! not, so there is no `backdrop-filter`: iced has no layer that is drawn into a picture.
+//! It is for pictures and colours, whose points are known. A part of a living window has a filter of its own,
+//! `iced::Filter`: [`frame`](crate::parts::frame::frame) takes one for itself with all that is in it (`.filter`) and one
+//! for what lies under it (`.backdrop`).
 
 use iced::{Color, Padding, Vector};
 

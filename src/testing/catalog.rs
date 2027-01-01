@@ -306,7 +306,6 @@ pub const CATALOG: &[Part] = &[
         ground: Ground::Panel,
         specimens: frames,
     },
-    #[cfg(feature = "lumora-iced")]
     Part {
         // What is done to a box and all that is in it.
         name: "effects",
@@ -314,7 +313,6 @@ pub const CATALOG: &[Part] = &[
         ground: Ground::Panel,
         specimens: effects,
     },
-    #[cfg(feature = "lumora-iced")]
     Part {
         name: "glass",
         // A plate over stripes of colour that go on beside it.
@@ -2284,7 +2282,6 @@ fn frames() -> Vec<Specimen> {
 }
 
 /// A box with a button in it and a shadow, and what may be done to all of it at once.
-#[cfg(feature = "lumora-iced")]
 fn effects() -> Vec<Specimen> {
     use crate::form::Variant;
     use crate::standard::scale;
@@ -2348,7 +2345,6 @@ fn effects() -> Vec<Specimen> {
 }
 
 /// Five stripes of colour, one under another.
-#[cfg(feature = "lumora-iced")]
 fn stripes() -> [Element<'static, ()>; 5] {
     let inks = [
         theme::accent(),
@@ -2364,7 +2360,6 @@ fn stripes() -> [Element<'static, ()>; 5] {
 }
 
 /// Plates of glass over stripes of colour with a word on them.
-#[cfg(feature = "lumora-iced")]
 fn glasses() -> Vec<Specimen> {
     use crate::standard::scale;
     use iced::Filter;
@@ -6144,35 +6139,21 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
     }
 
-    /// The sheets that differ where the letters are drawn by a patched iced, as in the
-    /// workspace the kit is developed in. Only the sheets that differ from
-    /// `golden/` are here.
-    const PATCHED_SET: &str = "patched";
-
-    /// Does this build draw with the patched iced? The workspace says so in `.cargo/config.toml`
-    /// (`LUMORA_KIT_TEXT = "patched"`); a copy of the crate on its own builds with the real iced
-    /// and has no such line.
-    fn patched() -> bool {
-        std::env::var("LUMORA_KIT_TEXT").is_ok_and(|set| set == PATCHED_SET)
-    }
-
-    /// The reference sheets of this build. A build on its own has the main set; a patched one has
-    /// the patched set laid over it, so the main set stays what the real iced draws.
+    /// The reference sheets. What differs is drawn beside the other pictures of the workspace, and for a copy of
+    /// the crate on its own among the temporary files.
     fn references() -> References {
         let files = Files {
             read: testing::read_png,
             write: testing::write_png,
             picture: testing::write_png,
         };
-        if patched() {
-            let diff = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../render-out/golden-diff/lumora-kit");
-            References::new(golden_dir(), diff, "LUMORA_BLESS", files)
-                .over(golden_dir().join(PATCHED_SET))
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let diff = if workspace.join("Cargo.lock").is_file() && workspace.join("crates").is_dir() {
+            workspace.join("render-out/golden-diff/lumora-kit")
         } else {
-            let diff = std::env::temp_dir().join("lumora-kit-golden-diff");
-            References::new(golden_dir(), diff, "LUMORA_BLESS", files)
-        }
+            std::env::temp_dir().join("lumora-kit-golden-diff")
+        };
+        References::new(golden_dir(), diff, "LUMORA_BLESS", files)
     }
 
     /// Parts that take the mouse, and whether they can be switched on (`:checked`).
@@ -6267,11 +6248,8 @@ mod tests {
     fn every_part_has_a_row() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/parts");
         let named: Vec<&str> = CATALOG.iter().map(|part| part.name).collect();
-        // Not parts to look at: pieces of other parts (`mod`, `number`), and what this iced cannot draw.
-        let mut pieces = vec!["mod", "number"];
-        if cfg!(not(feature = "lumora-iced")) {
-            pieces.push("glass");
-        }
+        // Not parts to look at: pieces of other parts.
+        let pieces = ["mod", "number"];
         let mut missing = Vec::new();
         for entry in std::fs::read_dir(&dir).expect("parts") {
             let path = entry.expect("file").path();
@@ -6292,11 +6270,8 @@ mod tests {
     }
 
     /// The kit's reference sheets: every part of the catalog in the samples Dark and Light at
-    /// ×1, against `golden/<part>-<theme>.png` — drawn with the real iced, as a user of the crate
-    /// has it; in the program's workspace, where iced is patched, `golden/patched/` has
-    /// the sheets that differ (`LUMORA_BLESS=1` writes them anew in the set of the build; the main
-    /// set is made the same way in a copy of the crate on its own). The look of the parts is the kit's own:
-    /// an application that changes it sees it here first.
+    /// ×1, against `golden/<part>-<theme>.png` (`LUMORA_BLESS=1` writes them anew). The look of the parts is the
+    /// kit's own: an application that changes it sees it here first.
     #[test]
     fn every_part_matches_its_sheet() {
         // The package on crates.io has no sheets (`exclude` in Cargo.toml): nothing to compare.

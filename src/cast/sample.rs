@@ -28,7 +28,7 @@ use iced::advanced::{Clipboard, Shell};
 use iced::widget::canvas::Frame;
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector, mouse, window};
 use lumora_fx::gauss::phi;
-use lumora_fx::sheet::Area;
+use lumora_fx::sheet::{Area, Recipe};
 
 use super::{DESK, POLL, is_inline, mix, tone};
 use crate::icon::{self, Icon};
@@ -46,6 +46,9 @@ pub const SIZE: Size = Size::new(86.0, 64.0);
 /// The window a sample is cut from, points. Not the real one: a sample does not change when the
 /// window does.
 const WINDOW: Size = Size::new(1536.0, 864.0);
+/// How much smaller than the window the picture behind it is on a sample: a piece of it as large as life is one
+/// colour, and nobody knows mountains by it.
+const SMALL: f32 = 0.14;
 
 /// Where the corner of the plate lies on the sample.
 const PLATE: Rectangle = at(8.0, 8.0, 200.0, 140.0);
@@ -589,24 +592,41 @@ fn paint(order: Order) -> Picture {
         (None, None) => look.materials.base,
     };
     let mut brush = Brush::new(SIZE, k, desk);
+    let view = cast.filter(|cast| cast.desk.view.is_some());
+    let small = if view.is_some() { SMALL } else { 1.0 };
+    let window = WINDOW * small;
+    let from = Point::new(
+        (order.from.x * small).min(window.width - SIZE.width),
+        (order.from.y * small).min(window.height - SIZE.height),
+    );
+    // The part of a picture `recipe` paints for the window that is seen on the sample, one pixel of it at a
+    // place of the sample: only what shows is painted.
+    let cut = |recipe: &Recipe, [x, y]: [f32; 2]| {
+        let whole = Area::window(pixels(window.width), pixels(window.height), k * small);
+        let seen = whole.part(
+            pixels(x),
+            pixels(y),
+            pixels(SIZE.width),
+            pixels(SIZE.height),
+        );
+        let [w, h] = seen.size().map(|v| v as usize);
+        let sheet = recipe.bake(seen, 1);
+        move |x: f32, y: f32| {
+            let at = ((y as usize).min(h - 1) * w + (x as usize).min(w - 1)) * 4;
+            tone([sheet[at], sheet[at + 1], sheet[at + 2]].map(f32::from))
+        }
+    };
+    if let Some(cast) = view {
+        // A view is a picture, not one tone; it goes on under the plate.
+        let corner = [from.x - PLATE.x, from.y - PLATE.y].map(|v| v.max(0.0));
+        brush.lay(Rectangle::with_size(SIZE), 0.0, cut(cast.desk, corner));
+    }
     let radius = Radius::Panel.live();
     for shadow in Case::from(Part::Panel).drawn(&look, Pseudo::Rest).falls() {
         brush.shadow(PLATE, radius, [shadow.y, shadow.blur], shadow.color);
     }
     if let Some(cast) = cast {
-        // Only what shows of the plate is painted.
-        let seen = Area::window(pixels(WINDOW.width), pixels(WINDOW.height), k).part(
-            pixels(order.from.x),
-            pixels(order.from.y),
-            pixels(SIZE.width),
-            pixels(SIZE.height),
-        );
-        let [w, h] = seen.size().map(|v| v as usize);
-        let sheet = cast.slab.bake(seen, 1);
-        brush.lay(PLATE, radius, |x, y| {
-            let at = ((y as usize).min(h - 1) * w + (x as usize).min(w - 1)) * 4;
-            tone([sheet[at], sheet[at + 1], sheet[at + 2]].map(f32::from))
-        });
+        brush.lay(PLATE, radius, cut(cast.slab, [from.x, from.y]));
         let plate = brush.whole(PLATE).size();
         brush.lay(
             PLATE,
@@ -635,12 +655,17 @@ fn paint(order: Order) -> Picture {
         brush.ground(dot, radius, (look.colors.glass > 0.0).then_some(smoke));
     }
     let well = dress(Place::Well);
+    let display = if look.sheer().is_some() {
+        super::film(look.colors.panel, well.workspace)
+    } else {
+        well.workspace
+    };
     // On a material whose lists are set off its plates the names of the sounds lie on a display of
     // their own, as in the window; elsewhere they lie on the plate.
     let set_off = look.palette.cast.is_some_and(|cast| cast.veil.a > 0.0);
     let names = if set_off { well } else { dress(Place::List) };
     if set_off {
-        brush.fill(LIST, screen_radius(), well.workspace);
+        brush.fill(LIST, screen_radius(), display);
     }
     let sound = |series: &[Color]| series[order.series % series.len()];
     let (tile, voice) = (sound(&names.series), sound(&well.series));
@@ -648,7 +673,7 @@ fn paint(order: Order) -> Picture {
         let fill = mix(well.workspace, voice, well.series_fill);
         [fill, ink::fit(voice, &[fill], ink::TEXT_MIN)]
     });
-    brush.fill(WELL, screen_radius(), well.workspace);
+    brush.fill(WELL, screen_radius(), display);
     if order.tile {
         brush.fill(TILE, Radius::Control.live(), tile);
     } else {

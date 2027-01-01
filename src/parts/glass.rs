@@ -8,8 +8,6 @@
 //!
 //! It is a [`frame`] with its look told already, so it takes every word of one:
 //! another `.radius(…)`, a `.shadow(…)`, a `.backdrop(…)` of its own.
-//!
-//! This part needs `lumora-iced`: iced itself cannot see what it has drawn.
 
 use iced::{Color, Element, Filter};
 

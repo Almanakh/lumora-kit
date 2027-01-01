@@ -1,6 +1,6 @@
 # lumora-kit
 
-**A widget kit for desktop applications in Rust, on [iced](https://github.com/iced-rs/iced) 0.14:
+**A widget kit for desktop applications in Rust, on [iced](https://github.com/iced-rs/iced):
 buttons, fields, menus, dialogs, knobs, sliders and meters that already have their states, light and
 motion, in a look you can replace with your own.**
 
@@ -15,6 +15,8 @@ iced gives you layout, events and plain widgets. This crate gives you the parts 
 - **Light and motion.** Soft shadows, glow and lamps from
   [`lumora-fx`](https://crates.io/crates/lumora-fx); short transitions that stop when the person asks
   for reduced motion.
+- **Glass, blur and turns.** A plate of frosted glass over a film, a page out of focus under a dialog, a whole
+  card at half strength or turned: what CSS does with `backdrop-filter`, `filter`, `opacity` and `rotate`.
 - **No words inside.** Every label comes from your application, in your language.
 - **Tests without a window.** Find a part by its role and name, press it, compare the frame.
 
@@ -22,16 +24,16 @@ iced gives you layout, events and plain widgets. This crate gives you the parts 
 
 ```toml
 [dependencies]
-iced = "0.14"
-lumora-kit = "0.2"
+iced = { package = "lumora-iced", version = "0.14" }
+lumora-kit = "0.3"
 ```
 
-Rust 1.88 or newer. The kit follows iced: 0.1 and 0.2 are for iced 0.14.
+Rust 1.88 or newer.
 
-Blur, frosted glass, and a turned or a half transparent part of a window need a renderer that iced does not have. Its
-fork [`lumora-iced`](https://crates.io/crates/lumora-iced) has one, and the kit for it is
-[`lumora-iced-kit`](https://crates.io/crates/lumora-iced-kit), the same code under another name:
-[what it adds](#on-lumora-iced).
+The kit stands on [`lumora-iced`](https://crates.io/crates/lumora-iced), a fork of iced 0.14 that can draw a part of a
+window into a picture; that is what glass, blur and turns are made with. In your code it is still `iced`, and a program
+written for iced 0.14 needs no change but the line above. A widget of another crate that stands on iced itself does
+not fit in: for the compiler it is another library.
 
 ## A first window
 
@@ -291,7 +293,7 @@ name, variant and size, and the table tokens behind its numbers and colours.
 It is behind the feature `inspect`. Wrap your view in it, in debug builds only if you like:
 
 ```toml
-lumora-kit = { version = "0.2", features = ["inspect"] }
+lumora-kit = { version = "0.3", features = ["inspect"] }
 ```
 
 ```rust,ignore
@@ -314,8 +316,8 @@ The feature `testing` finds a part by its role and name and draws a window witho
 
 ```toml
 [dev-dependencies]
-lumora-kit = { version = "0.2", features = ["testing"] }
-iced_test = "0.14"
+lumora-kit = { version = "0.3", features = ["testing"] }
+iced_test = { package = "lumora-iced-test", version = "0.14" }
 ```
 
 ```rust,ignore
@@ -350,26 +352,16 @@ a picture in your repository (`testing::golden::References`) give it the functio
 | `advanced-shaping` | yes | iced's `advanced-shaping`: text is laid out with kerning and ligatures, in **every** text of the application. Without it the words of the parts are set wider or narrower. |
 | `inspect` | no | The `inspect` module: a plate over the window with the box, role, variant and tokens of the part under the mouse (Ctrl+Shift+I). The same API in debug and release builds. The parts describe themselves only after the application calls `inspect::set` or `inspect::inspector`, so a program that never calls them pays nothing. |
 | `flex` | no | `parts::flex`: boxes laid out as a browser does it, `display: flex`, `grid` and `block` with everything they take ([the table](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#flex-and-grid)). It brings one crate more, [Taffy](https://github.com/DioxusLabs/taffy); an application that has enough of the rows and columns of iced leaves it off. |
-| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.2.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
+| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.3.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
 | `headless` | no | Finding parts by their meaning in a window without a window (`iced_test`). |
-| `lumora-iced` | no | What needs the fork of iced, see [On lumora-iced](#on-lumora-iced). Only for a program that has put the fork in the place of iced with `[patch.crates-io]`: with iced itself it does not build. |
 
 The look of the kit is made for `crisp`, `web-colors` and `advanced-shaping`, and its reference frames
 are drawn with them; turning them off gives blurred edges, other blending and no kerning — the kit's
 own frame tests will show it.
 
-## On lumora-iced
+## Glass, blur and turns
 
-[`lumora-iced`](https://crates.io/crates/lumora-iced) is a fork of iced 0.14 that can draw a part of a window into a
-picture and then do with it what CSS does. A program written for iced builds on it with no other change than this
-line, and the kit changes with it:
-
-| | On iced | On lumora-iced |
-|---|---|---|
-| `Cargo.toml` | `iced = "0.14"` and `lumora-kit = "0.2"` | `iced = { package = "lumora-iced", version = "0.14" }` and `lumora-kit = { package = "lumora-iced-kit", version = "0.2" }` |
-| In code | `iced`, `lumora_kit` | the same |
-| Parts | all but those on the right | `glass::glass` and `surface::modal_blurred` too |
-| A box: `frame`, `flex`, `grid` | straight cuts | `.opacity(…)`, `.filter(…)`, `.backdrop(…)`, `.rotate(…)`, `.scale(…)`, `.translate(…)`, `.transform(…)` with all that is in it; `.clip()` cuts by the round corners |
+A box, `frame` or any of `parts::flex`, is taken as one picture with all that is in it:
 
 ```rust,ignore
 // A plate over a film, a badge on its corner, and the whole card paler while it is being sent.
@@ -383,15 +375,15 @@ let card = frame(stack![
 .opacity(if self.sending { 0.5 } else { 1.0 });
 ```
 
-If your program takes the fork through `[patch.crates-io]`, because it has widgets of others made for iced, stay with
-`lumora-kit` and turn its feature `lumora-iced` on.
+`surface::modal_blurred` puts the page under a dialog out of focus. Every word of a box, next to its CSS, is in
+[the table](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#a-box-as-one-picture).
 
 ## Good to know
 
 - **Names may still change** before 1.0; what changed is in the
   [changelog](https://github.com/Almanakh/lumora-kit/blob/main/CHANGELOG.md).
-- **A few things of CSS are not here**, such as the blur of what lies behind a panel and the rotation of living content:
-  iced has nothing to do them with. The list, with what there is in their place, is
+- **A few things of CSS are not here**, such as a mask, and a blend with whatever lies under a part. The list, with what
+  there is in their place, is
   [at the end of the table from CSS](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#what-is-not-here).
 - **It is used and tested on Windows.** Nothing in the code is made for Windows alone, but it has not been
   tested on Linux and macOS: reports are welcome.

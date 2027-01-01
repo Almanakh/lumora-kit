@@ -26,10 +26,6 @@ use iced::{
 
 use crate::standard::{self, ShadowLayer};
 
-#[cfg(feature = "lumora-iced")]
-pub(super) mod effects;
-#[cfg(not(feature = "lumora-iced"))]
-#[path = "frame/effects_none.rs"]
 pub(super) mod effects;
 pub(super) mod skin;
 
@@ -181,8 +177,7 @@ impl<M> Framed<'_, M> {
         self.align_x(Alignment::Center).align_y(Alignment::Center)
     }
 
-    /// What does not fit in the box is not seen (`overflow: hidden`). The round corners cut it too with
-    /// `lumora-iced`; iced itself cuts only along straight lines.
+    /// What does not fit in the box is not seen (`overflow: hidden`); the round corners cut it too.
     pub fn clip(mut self) -> Self {
         self.clip = true;
         self
@@ -232,7 +227,6 @@ impl<M> Framed<'_, M> {
         self
     }
 
-    #[cfg(feature = "lumora-iced")]
     effects::words!(skin.effects);
 
     /// The box of the asked shape in `limits`; `natural` is the size of the content with its room.

@@ -540,17 +540,24 @@ pub(super) fn search_of<Message>(entries: &[Entry<Message>]) -> Option<Option<Me
     }
 }
 
+/// There is nothing to read in these entries: none, or only what stands between groups.
+pub(super) fn nothing_in<Message>(entries: &[Entry<Message>]) -> bool {
+    (entries.iter()).all(|entry| matches!(entry, Entry::Gap | Entry::Rule))
+}
+
 pub(super) fn kinds_of<Message: Clone>(entries: &[Entry<Message>]) -> Vec<Kind<Message>> {
     rows_of(entries)
         .iter()
         .map(|entry| match entry {
             Entry::Item(item) => Kind::Item(item.message.clone()),
-            Entry::Sub(_, _, entries) => Kind::Sub(kinds_of(entries)),
+            Entry::Sub(_, _, entries) if !nothing_in(entries) => Kind::Sub(kinds_of(entries)),
             Entry::Edit(edit) => Kind::Edit {
                 accept: edit.on_submit.clone(),
                 cancel: edit.on_cancel.clone(),
             },
-            Entry::Search(_) | Entry::Gap | Entry::Rule | Entry::Group(_) => Kind::Skip,
+            Entry::Sub(..) | Entry::Search(_) | Entry::Gap | Entry::Rule | Entry::Group(_) => {
+                Kind::Skip
+            }
         })
         .collect()
 }
@@ -938,6 +945,15 @@ pub(super) fn entry_row<'a, Message: Clone + 'a>(
         Entry::Gap => space().height(gap_h()).into(),
         Entry::Rule => rule(),
         Entry::Group(label) => caption(label, lead, wraps),
+        // A submenu with nothing in it is an item that cannot be used.
+        Entry::Sub(label, value, entries) if nothing_in(&entries) => {
+            let right = sub_right(&value, false);
+            let words = line((None, None), lead, label.clone(), None, right, false, false);
+            Row::new(cell(words), at, false)
+                .forced(forced)
+                .named(&label, false, false)
+                .into()
+        }
         Entry::Sub(label, value, entries) => {
             let words = line(
                 (None, None),

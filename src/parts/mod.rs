@@ -30,7 +30,6 @@ pub mod float;
 pub mod fold;
 pub mod form_row;
 pub mod frame;
-#[cfg(feature = "lumora-iced")]
 pub mod glass;
 pub mod hover;
 pub mod island;

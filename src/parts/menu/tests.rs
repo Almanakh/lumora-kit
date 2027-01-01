@@ -10,7 +10,7 @@ use super::entry::{
     width_for,
 };
 use super::{Entry, context_entries, dropdown};
-use crate::testing::touch::{Step, moved, press, release, run};
+use crate::testing::touch::{Step, live, moved, press, release, run, run_taken};
 
 fn key(named: Named) -> Step {
     (
@@ -1536,4 +1536,136 @@ fn a_search_finds_by_every_word() {
     let found = |typed: &str| super::finds(typed, &["Warm Sub", "Bass"]);
     assert!(found("") && found("  ") && found("bass WARM") && found("su"));
     assert!(!found("warm lead"));
+}
+
+/// Nothing to read in a menu: it does not open, however it is asked to, and a press goes on to what
+/// lies behind, here to the menu of the whole place.
+#[test]
+fn an_empty_menu_does_not_open() {
+    let place = || iced::widget::space().width(200).height(100);
+    let (right, first) = (
+        press_right(HEADER),
+        Point::new(
+            HEADER.x + 20.0,
+            HEADER.y + super::entry::BOX_PAD[0] + item_h() / 2.0,
+        ),
+    );
+    for entries in [vec![], vec![Entry::Gap, Entry::Rule]] {
+        let inner = context_entries(place(), entries.clone()).id("menu");
+        let both = context_entries(inner, items(3)).into();
+        let steps = [right.clone(), press(first), release(first)];
+        assert_eq!(run(both, ROOM, &steps), [0], "the one behind opens");
+
+        let mut steps = tap(HEADER).to_vec();
+        steps.push(press(Point::new(300.0, 200.0)));
+        // An open menu takes the press that closes it.
+        let taken = |view| run_taken(view, ROOM, &steps).1;
+        assert_eq!(taken(window(entries.clone())), [false; 4], "a dropdown");
+        super::open_dropdown("menu");
+        assert_eq!(taken(window(entries.clone())), [false; 4], "by its name");
+        super::open_context("menu", None);
+        let alone = context_entries(place(), entries.clone()).id("menu").into();
+        assert_eq!(taken(alone), [false; 4], "under the right button");
+
+        let field = dropdown(place(), entries).focusable().focused_now().into();
+        let enter = [key(Named::Enter), press(Point::new(20.0, 200.0))];
+        assert_eq!(run_taken(field, ROOM, &enter).1, [false; 2], "by a key");
+    }
+}
+
+/// A menu whose rows are all gone while it is open closes: no empty strip is left of it.
+#[test]
+fn a_menu_that_has_lost_its_rows_closes() {
+    crate::motion::freeze_now();
+    let after = |opened: bool| {
+        let mut film = crate::testing::Film::new(ROOM, 1.0);
+        if opened {
+            let _ = film.click(window(items(3)), HEADER);
+        }
+        let away = iced::mouse::Cursor::Unavailable;
+        let _ = film.frame(window(vec![]), &[], away, false);
+        film.frame(window(vec![]), &[], away, true).1
+    };
+    let (lost, never) = (after(true), after(false));
+    crate::motion::freeze(None);
+    assert!(lost == never);
+}
+
+/// A submenu with nothing in it is an item that cannot be used: the keys pass it, and the mouse opens
+/// nothing at it.
+#[test]
+fn an_empty_submenu_is_an_item_that_cannot_be_used() {
+    let entries = || vec![Entry::sub("Nothing", vec![]), Entry::item("A", "", 7)];
+    assert_eq!(first_of(&kinds_of(&entries())), Some(1));
+    let mut steps = tap(HEADER).to_vec();
+    steps.extend([
+        moved(row(0)),
+        key(Named::ArrowRight),
+        moved(row(1)),
+        press(row(1)),
+        release(row(1)),
+    ]);
+    assert_eq!(run(window(entries()), ROOM, &steps), [7]);
+}
+
+/// A press that is a message too is answered with a new view, and the rows of the menu may come with it:
+/// the menu waits for that view, and closes if it brings none.
+#[test]
+fn a_menu_may_get_its_rows_with_the_view_that_answers_its_press() {
+    /// A place that tells its window where it was pressed, and leaves the press to the menu.
+    struct Place;
+    impl<Theme> iced::widget::canvas::Program<usize, Theme> for Place {
+        type State = ();
+        fn update(
+            &self,
+            (): &mut (),
+            event: &Event,
+            _bounds: iced::Rectangle,
+            _cursor: iced::mouse::Cursor,
+        ) -> Option<iced::widget::canvas::Action<usize>> {
+            use iced::mouse::Event::ButtonPressed;
+            matches!(event, Event::Mouse(ButtonPressed(_)))
+                .then(|| iced::widget::canvas::Action::publish(77))
+        }
+        fn draw(
+            &self,
+            (): &(),
+            _renderer: &iced::Renderer,
+            _theme: &Theme,
+            _bounds: iced::Rectangle,
+            _cursor: iced::mouse::Cursor,
+        ) -> Vec<iced::widget::canvas::Geometry> {
+            vec![]
+        }
+    }
+
+    let header = || iced::widget::space().width(120).height(24);
+    let says = |rows: &usize| -> Element<'static, usize> {
+        let menu = dropdown(header(), items(*rows)).id("menu").on_open(77);
+        container(menu).width(Length::Fill).into()
+    };
+    let hears = |rows: &usize| -> Element<'static, usize> {
+        let place = iced::widget::canvas(Place).width(120).height(24);
+        container(dropdown(place, items(*rows)))
+            .width(Length::Fill)
+            .into()
+    };
+    let said = |view: &dyn Fn(&usize) -> Element<'static, usize>, comes, steps: &[Step]| {
+        let update = |rows: &mut usize, said: &usize| {
+            if *said == 77 {
+                *rows = comes;
+            }
+        };
+        live(&mut 0, view, update, ROOM, steps)
+    };
+    let mut steps = tap(HEADER).to_vec();
+    steps.extend(tap(row(1)));
+    // None came: the second press opens it anew, for no menu is there to take it.
+    let twice = [tap(HEADER), tap(HEADER)].concat();
+    for view in [&says as &dyn Fn(&usize) -> _, &hears] {
+        assert_eq!(said(view, 3, &steps), [77, 1]);
+        assert_eq!(said(view, 0, &twice), [77, 77]);
+    }
+    super::open_dropdown("menu");
+    assert_eq!(said(&says, 3, &steps[3..]), [77, 1], "by its name");
 }
