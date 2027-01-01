@@ -740,6 +740,15 @@ pub fn choice_hover_edge() -> Color {
     mix(edge_color(), text(), 0.45)
 }
 
+/// Half of the panel over a part that is switched off, with the corner `radius` of the part.
+pub(crate) fn veil(radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(panel().scale_alpha(crate::state::DISABLED_SHARE).into()),
+        border: iced::border::rounded(radius),
+        ..container::Style::default()
+    }
+}
+
 /// Frame of a key cap (`crate::keys::cap`): a `hair_strong` outline without a background, so the
 /// frame matches the surface it sits on.
 pub(crate) fn key_cap(_theme: &Theme) -> container::Style {

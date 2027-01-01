@@ -144,7 +144,7 @@ pub static TABLE: Table = [
         /* on */ Style { fill: None, light: None, layers: [None, None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
         /* on-hover */ Style { fill: None, light: None, layers: [None, None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
         /* on-press */ Style { fill: None, light: None, layers: [None, None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
-        /* on-disabled */ Style { fill: None, light: None, layers: [None, None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
+        /* on-disabled */ Style { fill: None, light: None, layers: [None, None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 0.45), icon: None, shadow: [None, None] },
     ],
     // tab-text
     [
@@ -155,7 +155,7 @@ pub static TABLE: Table = [
         /* on */ Style { fill: None, light: None, layers: [Some(t(Hover, 1.0)), None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
         /* on-hover */ Style { fill: None, light: None, layers: [Some(t(Hover, 1.0)), None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
         /* on-press */ Style { fill: None, light: None, layers: [Some(t(Hover, 1.0)), None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
-        /* on-disabled */ Style { fill: None, light: None, layers: [Some(t(Hover, 1.0)), None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 1.0), icon: None, shadow: [None, None] },
+        /* on-disabled */ Style { fill: None, light: None, layers: [Some(t(Hover, 1.0)), None], border: None, border_width: 1.0, top: None, mark: None, opacity: 1.0, weight: 500, width: 0.0, height: 0.0, ink: t(T1, 0.45), icon: None, shadow: [None, None] },
     ],
     // tab-plate-quiet
     [

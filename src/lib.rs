@@ -34,6 +34,7 @@ pub mod focus;
 mod follow;
 pub mod fonts;
 pub mod form;
+pub mod glide;
 pub mod gradient;
 pub mod hand;
 pub mod icon;

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1 — 2027-01-01
+
+- `glide`: a notch of the wheel brings a view over in a few frames instead of a jump (`scroll-behavior: smooth`).
+  `glide::allow` turns it on for the window, and then everything in a `scrollbar` glides; `glide::Glide` does the same
+  for a canvas that scrolls its own content. A touchpad is as before, and so is a window with reduced motion.
+- What is switched off looks so in every part. `ChoiceCard::disabled` and `SwatchPick::disabled` are new: the part is at
+  half strength, with all that is in it, and takes no press. A chip of `link`, a field of `name_field::live` without
+  `on_input` and an open `tab` that is `disabled` fade too; they looked as they do at rest. The open tab that only has no
+  action stays bright: there is nowhere to go from it.
+
 ## 0.2.0 — 2026-12-31
 
 The kit goes on to be everything CSS and the forms of HTML have, for any program. What it still has not is told in the

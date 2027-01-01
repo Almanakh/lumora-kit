@@ -330,6 +330,18 @@ pub(crate) fn veil(renderer: &mut iced::Renderer, bounds: Rectangle, radius: f32
     renderer.fill_quad(quad, panel.scale_alpha(crate::state::DISABLED_SHARE));
 }
 
+/// `content` under a [`veil`]: a part that is switched off, with whatever an application has put in it.
+pub(crate) fn veiled<'a, M: 'a>(
+    content: impl Into<iced::Element<'a, M>>,
+    radius: f32,
+) -> iced::Element<'a, M> {
+    let veil = iced::widget::container(iced::widget::space())
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .style(crate::theme::veil(radius));
+    iced::widget::stack![content.into(), veil].into()
+}
+
 /// How far `falls` reach past their box.
 pub(crate) fn spread(falls: &[Shadow]) -> Overflow {
     lumora_fx::shadow::outsets(falls)

@@ -126,6 +126,16 @@ impl<M> ChoiceCard<'_, M> {
         self.tabbed()
     }
 
+    /// Switched off (`disabled`): the card and all that is in it are at half strength, and it takes no press.
+    #[must_use]
+    pub fn disabled(self, disabled: bool) -> Self {
+        if disabled {
+            self.status(Status::Disabled)
+        } else {
+            self
+        }
+    }
+
     /// Show in state `status` without a mouse (catalogues, reference frames).
     #[must_use]
     pub fn status(mut self, status: Status) -> Self {
@@ -147,38 +157,40 @@ impl<'a, M: Clone + 'a> From<ChoiceCard<'a, M>> for Element<'a, M> {
             focused,
             status: shown,
         } = card;
+        let off = shown == Some(Status::Disabled);
+        let message = (!off).then_some(message);
+        let corner = crate::standard::BUTTON.live_r();
         let shown = shown.map(button::Status::from);
         let button = button(content)
             .width(width)
             .height(height)
             .padding(padding)
-            .on_press(message.clone());
+            .on_press_maybe(message.clone());
         let (part, on) = face.case();
         let button = button.style(move |_, status| {
             let status = crate::state::Status::from(shown.unwrap_or(status));
-            // A card always takes a press: only `status` switches it off.
+            // A card always takes a press: only `disabled` switches it off.
             style(
                 part,
                 State::of(crate::unfold::settled(status, shown.is_none()), on),
             )
         });
-        let button: Element<'a, M> = match face {
-            Face::Way { .. } => button.into(),
+        let button = if off {
+            crate::finish::veiled(button, corner)
+        } else {
+            button.into()
+        };
+        let button = match face {
+            Face::Way { .. } => button,
             // The chosen template wears the halo of the chosen (`chosen::halo`): Light only, as
             // every selection line, and only around a line.
             Face::Template { .. } => {
                 let lined = crate::style::style(part, State::On).border.is_some();
-                crate::chosen::halo(button, crate::standard::BUTTON.live_r(), on && lined)
+                crate::chosen::halo(button, corner, on && lined && !off)
             }
         };
         if tabbed {
-            crate::focus::press_outset_with(
-                button,
-                Some(message),
-                crate::standard::BUTTON.live_r(),
-                Padding::ZERO,
-                focused,
-            )
+            crate::focus::press_outset_with(button, message, corner, Padding::ZERO, focused)
         } else {
             button
         }
@@ -237,6 +249,28 @@ mod tests {
         assert!(hovered.width < chosen.width);
         assert_ne!(chosen.color, hovered.color);
         assert_ne!(hovered.color, border(State::Rest).color);
+    }
+
+    /// Half of the panel lies over the card: the words an application has coloured itself fade too.
+    #[test]
+    fn a_card_that_is_switched_off_fades_with_its_words_and_takes_no_press() {
+        let size = Size::new(192.0, 60.0);
+        let card = |off: bool| -> Element<'static, u8> {
+            let words = text("Empty project").color(crate::theme::danger());
+            let card = choice_card(words, Face::Way { chosen: false }, 7).tabbed();
+            card.width(180.0).disabled(off).into()
+        };
+        let red = |off| {
+            let rgba = crate::testing::pixels(card(off), size, 1.0);
+            let (pixels, _) = rgba.as_chunks::<4>();
+            let reds = pixels.iter().map(|[r, g, _, _]| r.saturating_sub(*g));
+            f32::from(reds.max().unwrap_or(0))
+        };
+        let share = red(true) / red(false);
+        assert!((0.4..0.6).contains(&share), "{share} of the red is left");
+        let mut ui = iced_test::simulator(card(true));
+        ui.click("Empty project").expect("card");
+        assert_eq!(ui.into_messages().count(), 0);
     }
 
     #[test]

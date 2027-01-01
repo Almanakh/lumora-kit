@@ -66,6 +66,16 @@ impl<M> SwatchPick<M> {
         }
     }
 
+    /// Switched off (`disabled`): it is shown at half strength and cannot be picked.
+    #[must_use]
+    pub fn disabled(self, disabled: bool) -> Self {
+        if disabled {
+            self.status(crate::state::Status::Disabled)
+        } else {
+            self
+        }
+    }
+
     /// Show in state `status` without a mouse (catalogues, reference frames).
     #[must_use]
     pub fn status(self, status: crate::state::Status) -> Self {
@@ -106,19 +116,21 @@ impl<'a, M: Clone + 'a> From<SwatchPick<M>> for Element<'a, M> {
             status,
             message,
         } = pick;
+        let at = status.unwrap_or_default();
+        let message = at.is_enabled().then_some(message);
         let face = container(space())
             .width(size)
             .height(size)
             .style(move |_: &Theme| container::Style {
-                background: Some(fill.into()),
+                background: Some(at.dim(fill).into()),
                 border: Border {
-                    color: if ring {
+                    color: at.dim(if ring {
                         theme::text()
                     } else if contrast {
                         swatch_edge(fill)
                     } else {
                         theme::edge_color()
-                    },
+                    }),
                     width: if ring { 2.0 } else { 1.0 },
                     radius: match shape {
                         Form::Dot => (size / 2.0).into(),
@@ -134,15 +146,14 @@ impl<'a, M: Clone + 'a> From<SwatchPick<M>> for Element<'a, M> {
             Form::Square => crate::standard::LIST_ROW.live_r(),
         } + 1.0;
         let style = theme::bare_button;
-        let disabled = status == Some(crate::state::Status::Disabled);
         let button = button(face)
             .padding(crate::standard::scale::SPACE_0_5)
             .width(Length::Shrink)
             .style(move |theme, now| style(theme, status.map_or(now, Into::into)))
-            .on_press_maybe((!disabled).then(|| message.clone()));
+            .on_press_maybe(message.clone());
         crate::focus::press_outset_with(
             button,
-            Some(message),
+            message,
             radius,
             Padding::new(-crate::standard::scale::SPACE_PX),
             focused,
@@ -174,5 +185,9 @@ mod tests {
         ui.click(Point::new(12.0, 12.0))
             .expect("swatch under the mouse");
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [7]);
+        let off = swatch_pick(Color::WHITE, 20.0, Form::Dot, 7).disabled(true);
+        let mut ui = iced_test::simulator::<u8, _, _>(off);
+        ui.click(Point::new(12.0, 12.0)).expect("the same place");
+        assert_eq!(ui.into_messages().count(), 0, "switched off");
     }
 }

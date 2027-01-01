@@ -319,8 +319,13 @@ pub fn input<'a, M: Clone + 'a>(
 }
 
 /// Style of an edit in progress: a selection-coloured frame always, not only while the field is focused.
-pub fn live(theme: &Theme, _: text_input::Status) -> text_input::Style {
-    crate::theme::field(theme, text_input::Status::Focused { is_hovered: false })
+/// A field without `on_input` cannot be edited and looks so.
+pub fn live(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let status = match status {
+        text_input::Status::Disabled => status,
+        _ => text_input::Status::Focused { is_hovered: false },
+    };
+    crate::theme::field(theme, status)
 }
 
 /// The field's rule around `content`: a mouse press outside it sends `leave`, Esc in a field inside it

@@ -310,23 +310,20 @@ impl Kept {
         cursor: mouse::Cursor,
         shell: &mut Shell<'_, M>,
     ) {
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_))
-            | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                // Under a layer the window has no cursor.
-                let clicked = cursor.position().or(self.clicked);
-                *self = Self {
-                    clicked,
-                    ..Self::default()
-                };
-            }
-            Event::Window(window::Event::RedrawRequested(_)) if self.keys => {
-                if self.settle(ground, depth) {
-                    shell.invalidate_layout();
-                    shell.request_redraw();
-                }
-            }
-            _ => {}
+        if let Event::Mouse(mouse::Event::ButtonPressed(_))
+        | Event::Touch(touch::Event::FingerPressed { .. }) = event
+        {
+            // Under a layer the window has no cursor.
+            let clicked = cursor.position().or(self.clicked);
+            *self = Self {
+                clicked,
+                ..Self::default()
+            };
+        }
+        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        if drawn && self.keys && self.settle(ground, depth) {
+            shell.invalidate_layout();
+            shell.request_redraw();
         }
         let Event::Keyboard(keyboard::Event::KeyPressed {
             key: Key::Named(named),

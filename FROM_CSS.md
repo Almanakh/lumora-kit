@@ -112,6 +112,7 @@ rules of a browser.
 | `<input type="file">` | `file_field("Choose a file", &self.files).on_browse(msg)`: the window of the system is yours to open; `.on_drop(Message::File)` takes files dragged from another program, `.accept(&["png"])`, `.multiple(true)`. Any part takes them inside `file_field::file_drop(content, msg)` |
 | `<select>` | `select::select(["WAV", "FLAC"], Some(format)).on_select(Message::Format)`, `None` while nothing is chosen; a long list — `.search(..)`, words it is also found by — `.tags(..)` |
 | `overflow: auto` with a styled bar | `scrollbar::vertical(scrollable(content))` |
+| `scroll-behavior: smooth` | `glide::allow(true)` once: every `scrollbar` glides after the wheel; a canvas of your own keeps a `glide::Glide` |
 | the minimap of a code editor, as the bar along the top of a canvas | `canvas::minimap`: a `Door` in the state of the canvas, `minimap::paint` for the thumb and the frame, `Map` for the picture |
 
 | In CSS / Tailwind | In lumora-kit and iced |

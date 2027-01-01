@@ -6101,9 +6101,6 @@ mod tests {
         assert!(missing.is_empty(), "{missing:#?}");
     }
 
-    /// Parts whose look when switched off is still the one at rest. The list may only get shorter.
-    const ALIKE: [&str; 5] = ["choice_card", "link", "name_field", "swatch_pick", "tab"];
-
     /// What is switched off does not look alive: in every row that shows `disabled`, on or not, the
     /// picture is another one than at rest.
     #[test]
@@ -6127,14 +6124,7 @@ mod tests {
                 }
             }
         }
-        let new: Vec<_> = (alike.iter())
-            .filter(|(name, _)| !ALIKE.contains(name))
-            .collect();
-        assert!(new.is_empty(), "look alive when switched off: {new:#?}");
-        for name in ALIKE {
-            let still = alike.iter().any(|(part, _)| *part == name);
-            assert!(still, "`{name}` has its look now: take it off the list");
-        }
+        assert!(alike.is_empty(), "look alive when switched off: {alike:#?}");
     }
 
     /// Every part of the core has a row in the catalog: a part file without one fails here.

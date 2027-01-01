@@ -1130,6 +1130,17 @@ impl<M> Raw<'_, M> {
         }
     }
 
+    /// The status it shows. The open tab without an action is not switched off, there is nowhere to go
+    /// from it: only one that is [disabled](Word::disabled) fades. A quiet one is as the table has it.
+    fn stands(&self, hovered: bool, held: bool) -> Status {
+        let here = self.tab.is_some_and(|tab| tab.active) && !self.quiet;
+        if here && !self.enabled() && self.status.is_none() {
+            Status::Rest
+        } else {
+            Status::of(self.enabled(), hovered, held)
+        }
+    }
+
     /// Whether the press stays with the button: a face leaves it to the select around it, a button
     /// that [opens](Word::opens) something to that.
     fn keeps_press(&self) -> bool {
@@ -1258,7 +1269,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
         // The colours start to change when the mouse arrives or leaves, not when the next frame is
         // drawn (`transition-colors`).
         if self.status.is_none() {
-            state.fade.observe(Status::of(self.enabled(), over, false));
+            state.fade.observe(self.stands(over, false));
         }
         // Keyboard focus: Enter presses, Esc removes the focus, so does a click
         // elsewhere. Space is left to the application as a global shortcut, the
@@ -1450,7 +1461,7 @@ impl<M: Clone> Raw<'_, M> {
         let (case, on) = self.case;
         // A press is the hover and the circle, unless the table gives it a look of its own.
         let held = state.pressed || self.status == Some(Status::Pressed);
-        let status = Status::of(enabled, hovered, hovered && held && case.press_shows(on));
+        let status = self.stands(hovered, hovered && held && case.press_shows(on));
         let between = if self.status.is_some() {
             Between::still(status)
         } else {

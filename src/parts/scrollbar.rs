@@ -17,6 +17,11 @@
 //! thumb (of a different length) reaches the same share of its path: iced
 //! computes the scrolling itself and `on_scroll` arrives as usual.
 //!
+//! The wheel makes the view glide where the application allows it ([`crate::glide`]). `scrollable` still
+//! says how far a notch goes and whether something in the content took it; the wrapper then puts the
+//! view back where it was seen and brings it over in the next frames. So `on_scroll` tells first the
+//! place the wheel asked for, then every step of the way.
+//!
 //! The bar is embedded: when the content is longer than the view, the wrapper
 //! gives `scrollable` [`RESERVE`] less width, and the freed column (on the right,
 //! or at the bottom for a horizontal bar) belongs to the bar: the content does
@@ -231,6 +236,29 @@ struct State {
     reserve: Size,
     /// The status each thumb's colour is on its way from, vertical first (`transition-colors`).
     fades: [Fade; 2],
+    /// The way of the view to where the wheel sent it.
+    glide: crate::glide::Glide,
+}
+
+/// Puts the `scrollable` itself at an offset (does not visit nested ones).
+struct Put(Vector);
+
+impl Operation for Put {
+    fn traverse(&mut self, _operate: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        _bounds: Rectangle,
+        _content_bounds: Rectangle,
+        _translation: Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        state.scroll_to(scrollable::AbsoluteOffset {
+            x: Some(self.0.x),
+            y: Some(self.0.y),
+        });
+    }
 }
 
 /// Reads the offset of the `scrollable` itself (does not visit nested ones).
@@ -500,6 +528,26 @@ impl<M> Bar<'_, M> {
         }
     }
 
+    /// Puts the view at `offset`.
+    fn put(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, offset: Vector) {
+        if let (Some(inner), Some(child)) = (tree.children.first_mut(), layout.children().next()) {
+            self.inner
+                .as_widget_mut()
+                .operate(inner, child, renderer, &mut Put(offset));
+        }
+        self.probe(tree, layout, renderer);
+    }
+
+    /// How far the view can go.
+    fn end(&self, layout: Layout<'_>) -> Vector {
+        self.sizes(layout).map_or(Vector::ZERO, |(view, full)| {
+            Vector::new(
+                (full.width - view.width).max(0.0),
+                (full.height - view.height).max(0.0),
+            )
+        })
+    }
+
     /// Layout of `scrollable` and its content: sizes of the iced view and the content.
     fn sizes(&self, layout: Layout<'_>) -> Option<(Rectangle, Size)> {
         let scroll = layout.children().next()?;
@@ -693,8 +741,13 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
                 .as_widget_mut()
                 .operate(inner, child, renderer, operation);
         }
-        // `scroll_to` and other operations move the content.
+        // `scroll_to` and other operations move the content, and the view stays where they put it.
+        let before = tree.state.downcast_ref::<State>().offset;
         self.probe(tree, layout, renderer);
+        let state = tree.state.downcast_mut::<State>();
+        if state.offset != before {
+            state.glide.stop();
+        }
     }
 
     fn update(
@@ -710,6 +763,21 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
     ) {
         if let Event::Mouse(event) = event {
             crate::wheel::mouse(event);
+        }
+        // A frame of the way: the view goes on before the content sees the frame, so the content is
+        // under the mouse as it will be drawn, and `on_scroll` tells this place.
+        if matches!(
+            event,
+            Event::Window(iced::window::Event::RedrawRequested(_))
+        ) {
+            let state = tree.state.downcast_mut::<State>();
+            if let Some(seen) = state.glide.step() {
+                let more = state.glide.to().is_some();
+                self.put(tree, layout, renderer, seen);
+                if more {
+                    shell.request_redraw();
+                }
+            }
         }
         let state = tree.state.downcast_ref::<State>().clone();
         // What to pass to `scrollable`: events with the mouse position it should
@@ -742,7 +810,9 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
                 let at = cursor.position().map_or(dr.start, |p| axis.along(p));
                 let on_thumb = cursor.is_over(dr.thumb);
                 let grab = dr.grab(axis, at, on_thumb);
-                tree.state.downcast_mut::<State>().grab = Some((axis, grab));
+                let held = tree.state.downcast_mut::<State>();
+                held.grab = Some((axis, grab));
+                held.glide.stop();
                 // iced grabs its thumb by the middle, without moving it.
                 let press = axis.point(geo.rail, geo.inner_middle());
                 pass[0] = Some((event.clone(), mouse::Cursor::Available(press)));
@@ -845,13 +915,36 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
         }
         let before = tree.state.downcast_ref::<State>().offset;
         self.probe(tree, layout, renderer);
+        let after = tree.state.downcast_ref::<State>().offset;
         // The wheel scrolled the view: knobs and sliders that slid under the mouse
         // ignore the wheel until the mouse moves (the latch in [`crate::wheel`]).
         if matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })) {
-            if tree.state.downcast_ref::<State>().offset != before {
+            if after != before {
                 crate::wheel::view_wheeled();
             } else if cursor.is_over(layout.bounds()) {
                 crate::wheel::view_at_its_end();
+            }
+        }
+        if after != before {
+            // Moved by anything but a notch — the thumb, a key, a touchpad — the view stays where that
+            // put it.
+            let end = self.end(layout);
+            let glide = &mut tree.state.downcast_mut::<State>().glide;
+            if notch(event) && crate::glide::allowed() {
+                // The offset is told in whole pixels; the end of the content may be between two.
+                let by = |before: f32, after: f32, end: f32| {
+                    if after > before && after + 1.0 > end {
+                        end
+                    } else {
+                        after - before
+                    }
+                };
+                let by = Vector::new(by(before.x, after.x, end.x), by(before.y, after.y, end.y));
+                glide.send(before, by, end);
+                self.put(tree, layout, renderer, before);
+                shell.request_redraw();
+            } else {
+                glide.stop();
             }
         }
     }
@@ -965,6 +1058,17 @@ impl<'a, M: 'a> From<Bar<'a, M>> for Element<'a, M> {
     fn from(bar: Bar<'a, M>) -> Self {
         Element::new(bar)
     }
+}
+
+/// Whole notches of a wheel: they glide. A touchpad and a wheel of fine steps send the way in small
+/// pieces, smooth already.
+fn notch(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x, y }
+        }) if x.abs().max(y.abs()) >= 1.0
+    )
 }
 
 /// An event that `scrollable` scrolls on: the wheel or the middle button.
@@ -1231,6 +1335,91 @@ mod tests {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         ]);
+    }
+
+    /// What a wheel over the middle of the list and `frames` frames at 60 Hz made it say.
+    fn wheeled(ui: &mut iced_test::Simulator<'_, Msg>, delta: mouse::ScrollDelta, frames: usize) {
+        ui.point_at(Point::new(50.0, 50.0));
+        let _ = ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        for _ in 0..frames {
+            crate::motion::advance(std::time::Duration::from_millis(16));
+            let _ = ui.simulate([Event::Window(iced::window::Event::RedrawRequested(
+                crate::motion::now(),
+            ))]);
+        }
+    }
+
+    fn scrolls_of(ui: iced_test::Simulator<'_, Msg>) -> Vec<f32> {
+        ui.into_messages()
+            .filter_map(|message| match message {
+                Msg::Scroll(y) => Some(y),
+                Msg::Row(_) => None,
+            })
+            .collect()
+    }
+
+    /// A notch where gliding is allowed: the list goes the same way in several frames and ends at the
+    /// same place; a touchpad's piece and a list of an application that does not glide are there at once.
+    #[test]
+    fn a_notch_glides_to_the_place_it_jumps_to() {
+        const NOTCH: mouse::ScrollDelta = mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 };
+        crate::motion::freeze_now();
+        let mut ui = live_list();
+        wheeled(&mut ui, NOTCH, 2);
+        assert_eq!(scrolls_of(ui).last(), Some(&60.0), "a jump");
+
+        crate::glide::allow(true);
+        let mut ui = live_list();
+        wheeled(&mut ui, NOTCH, 14);
+        let seen = scrolls_of(ui);
+        // The first is the place the wheel asked for.
+        assert_eq!(seen[0], 60.0);
+        assert!(seen.len() > 5, "{seen:?}");
+        assert!(
+            seen[1..].windows(2).all(|pair| pair[0] < pair[1]),
+            "{seen:?}"
+        );
+        assert_eq!(seen.last(), Some(&60.0));
+
+        let mut ui = live_list();
+        wheeled(&mut ui, mouse::ScrollDelta::Pixels { x: 0.0, y: -12.0 }, 3);
+        assert_eq!(scrolls_of(ui), [12.0], "a touchpad's piece");
+
+        // Notches in a row end at the end of the content, no further: 20 rows of 20 px in 100 px.
+        let mut ui = live_list();
+        for _ in 0..9 {
+            wheeled(&mut ui, NOTCH, 1);
+        }
+        wheeled(&mut ui, NOTCH, 20);
+        assert_eq!(scrolls_of(ui).last(), Some(&300.0));
+        crate::glide::allow(false);
+        crate::motion::freeze(None);
+    }
+
+    /// The thumb taken while the list glides: the list is in the hand and does not go on by itself.
+    #[test]
+    fn a_taken_thumb_stops_the_glide() {
+        crate::motion::freeze_now();
+        crate::glide::allow(true);
+        let mut ui = live_list();
+        wheeled(&mut ui, mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 }, 2);
+        // The thumb is drawn at the top of the track; its middle is under the mouse.
+        let at = Point::new(112.0, 20.0);
+        ui.point_at(at);
+        let _ = ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: at }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        ]);
+        for _ in 0..12 {
+            crate::motion::advance(std::time::Duration::from_millis(16));
+            let _ = ui.simulate([Event::Window(iced::window::Event::RedrawRequested(
+                crate::motion::now(),
+            ))]);
+        }
+        let last = scrolls_of(ui).last().copied().unwrap();
+        assert!(last < 55.0, "{last}: went on under the hand");
+        crate::glide::allow(false);
+        crate::motion::freeze(None);
     }
 
     /// The invisible iced bar does not lie over the content. A press 5 px left of

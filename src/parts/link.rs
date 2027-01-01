@@ -122,6 +122,7 @@ pub fn chip_fill(tone: Tone, share: f32) -> Color {
 /// Look of a chip button: the same chip as `theme::chip` (background is a tint of the tag
 /// colour over the window background, a rim, radius `crate::standard::CHIP.r()`); under the
 /// mouse and on press the chip itself changes, background and rim get denser; no plate under it, no corners sticking out.
+/// Switched off, it is at half strength.
 pub fn chip_style(tone: Tone) -> impl Fn(&Theme, Status) -> Style {
     move |_theme, status| {
         crate::transition::button_style(status, |status| {
@@ -132,10 +133,14 @@ pub fn chip_style(tone: Tone) -> impl Fn(&Theme, Status) -> Style {
                 (0.12, 0.45)
             };
             Style {
-                background: Some(Background::Color(chip_fill(tone, fill))),
-                text_color: chip_ink(tone),
+                background: Some(Background::Color(status.dim(chip_fill(tone, fill)))),
+                text_color: if status.is_enabled() {
+                    chip_ink(tone)
+                } else {
+                    crate::light::faded(chip_ink(tone))
+                },
                 border: Border {
-                    color: theme::mix(theme::workspace(), color, edge),
+                    color: status.dim(theme::mix(theme::workspace(), color, edge)),
                     width: crate::standard::hair(),
                     radius: crate::standard::CHIP.live_r().into(),
                 },

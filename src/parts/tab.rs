@@ -64,10 +64,13 @@ mod tests {
     /// A selected tab without an action (already open) looks the same as a selected one with an action.
     #[test]
     fn an_open_tab_is_not_faded() {
-        assert_eq!(
-            shot(small::<()>("Part", true).into()),
-            shot(small::<()>("Part", true).on_press(()).into())
-        );
+        for make in [small::<()>, group, text] {
+            let open = || make("Part", true);
+            let alive = shot(open().on_press(()).into());
+            assert_eq!(shot(open().into()), alive, "no action: it is here already");
+            let off = shot(open().on_press(()).disabled(true).into());
+            assert_ne!(off, alive, "switched off");
+        }
     }
 
     /// In both kinds a selected tab differs from an unselected one; one without an action is paler.
