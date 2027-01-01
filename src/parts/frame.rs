@@ -26,6 +26,11 @@ use iced::{
 
 use crate::standard::{self, ShadowLayer};
 
+#[cfg(feature = "lumora-iced")]
+pub(super) mod effects;
+#[cfg(not(feature = "lumora-iced"))]
+#[path = "frame/effects_none.rs"]
+pub(super) mod effects;
 pub(super) mod skin;
 
 use skin::Skin;
@@ -176,8 +181,8 @@ impl<M> Framed<'_, M> {
         self.align_x(Alignment::Center).align_y(Alignment::Center)
     }
 
-    /// What does not fit in the box is not seen (`overflow: hidden`). It is cut along straight lines:
-    /// the renderer has no round cut.
+    /// What does not fit in the box is not seen (`overflow: hidden`). The round corners cut it too with
+    /// `lumora-iced`; iced itself cuts only along straight lines.
     pub fn clip(mut self) -> Self {
         self.clip = true;
         self
@@ -226,6 +231,9 @@ impl<M> Framed<'_, M> {
         self.skin.shadow(layers);
         self
     }
+
+    #[cfg(feature = "lumora-iced")]
+    effects::words!(skin.effects);
 
     /// The box of the asked shape in `limits`; `natural` is the size of the content with its room.
     fn shaped(&self, ratio: f32, limits: &layout::Limits, natural: impl FnOnce() -> Size) -> Size {
@@ -349,6 +357,8 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         viewport: &Rectangle,
     ) {
         let bounds = boxed(layout).bounds();
+        let cursor = self.skin.effects.cursor(bounds, cursor);
+        let viewport = &self.skin.effects.view(bounds, viewport);
         // What is cut away is not pressed either.
         let cursor = if self.clip && !cursor.is_over(bounds) {
             cursor.levitate()
@@ -375,7 +385,10 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if self.clip && !cursor.is_over(boxed(layout).bounds()) {
+        let bounds = boxed(layout).bounds();
+        let cursor = self.skin.effects.cursor(bounds, cursor);
+        let viewport = &self.skin.effects.view(bounds, viewport);
+        if self.clip && !cursor.is_over(bounds) {
             return mouse::Interaction::None;
         }
         self.content
@@ -393,6 +406,7 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let cursor = self.skin.effects.cursor(boxed(layout).bounds(), cursor);
         let bounds = standard::snap_rect(boxed(layout).bounds());
         let style = self.skin.style(style);
         self.skin
@@ -417,6 +431,7 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let translation = translation + self.skin.effects.moved(boxed(layout).bounds());
         self.content
             .as_widget_mut()
             .overlay(tree, inside(layout), renderer, viewport, translation)

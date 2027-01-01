@@ -28,6 +28,11 @@ lumora-kit = "0.2"
 
 Rust 1.88 or newer. The kit follows iced: 0.1 and 0.2 are for iced 0.14.
 
+Blur, frosted glass, and a turned or a half transparent part of a window need a renderer that iced does not have. Its
+fork [`lumora-iced`](https://crates.io/crates/lumora-iced) has one, and the kit for it is
+[`lumora-iced-kit`](https://crates.io/crates/lumora-iced-kit), the same code under another name:
+[what it adds](#on-lumora-iced).
+
 ## A first window
 
 A field and a button, in the dark look:
@@ -347,10 +352,39 @@ a picture in your repository (`testing::golden::References`) give it the functio
 | `flex` | no | `parts::flex`: boxes laid out as a browser does it, `display: flex`, `grid` and `block` with everything they take ([the table](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#flex-and-grid)). It brings one crate more, [Taffy](https://github.com/DioxusLabs/taffy); an application that has enough of the rows and columns of iced leaves it off. |
 | `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.2.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
 | `headless` | no | Finding parts by their meaning in a window without a window (`iced_test`). |
+| `lumora-iced` | no | What needs the fork of iced, see [On lumora-iced](#on-lumora-iced). Only for a program that has put the fork in the place of iced with `[patch.crates-io]`: with iced itself it does not build. |
 
 The look of the kit is made for `crisp`, `web-colors` and `advanced-shaping`, and its reference frames
 are drawn with them; turning them off gives blurred edges, other blending and no kerning — the kit's
 own frame tests will show it.
+
+## On lumora-iced
+
+[`lumora-iced`](https://crates.io/crates/lumora-iced) is a fork of iced 0.14 that can draw a part of a window into a
+picture and then do with it what CSS does. A program written for iced builds on it with no other change than this
+line, and the kit changes with it:
+
+| | On iced | On lumora-iced |
+|---|---|---|
+| `Cargo.toml` | `iced = "0.14"` and `lumora-kit = "0.2"` | `iced = { package = "lumora-iced", version = "0.14" }` and `lumora-kit = { package = "lumora-iced-kit", version = "0.2" }` |
+| In code | `iced`, `lumora_kit` | the same |
+| Parts | all but those on the right | `glass::glass` and `surface::modal_blurred` too |
+| A box: `frame`, `flex`, `grid` | straight cuts | `.opacity(…)`, `.filter(…)`, `.backdrop(…)`, `.rotate(…)`, `.scale(…)`, `.translate(…)`, `.transform(…)` with all that is in it; `.clip()` cuts by the round corners |
+
+```rust,ignore
+// A plate over a film, a badge on its corner, and the whole card paler while it is being sent.
+let card = frame(stack![
+    film,
+    glass(title).margin(scale::SPACE_3),
+    frame(badge).rotate(Degrees(-8.0)).translate(-6.0, -6.0),
+])
+.radius(scale::ROUNDED_LG)
+.clip()
+.opacity(if self.sending { 0.5 } else { 1.0 });
+```
+
+If your program takes the fork through `[patch.crates-io]`, because it has widgets of others made for iced, stay with
+`lumora-kit` and turn its feature `lumora-iced` on.
 
 ## Good to know
 

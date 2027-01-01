@@ -801,15 +801,13 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
                 (None, "") => tip.map_or("", meaning::name_of_tip).to_owned(),
                 (None, words) => words.to_owned(),
             };
-            match (word.tab, word.chip) {
-                _ if word.role == Some(Means::Radio) => {
-                    Meaning::new(Means::Radio, name).selected(word.chosen)
-                }
-                _ if let Some(role) = word.role => Meaning::new(role, name),
-                (Some(tab), _) => Meaning::new(Means::Tab, name).selected(tab.active),
-                (None, Some(chosen)) => Meaning::new(Means::Toggle, name).pressed(chosen),
-                (None, None) if word.on => Meaning::new(Means::Button, name).pressed(true),
-                (None, None) => Meaning::new(Means::Button, name),
+            match (word.role, word.tab, word.chip) {
+                (Some(Means::Radio), ..) => Meaning::new(Means::Radio, name).selected(word.chosen),
+                (Some(role), ..) => Meaning::new(role, name),
+                (None, Some(tab), _) => Meaning::new(Means::Tab, name).selected(tab.active),
+                (None, None, Some(chosen)) => Meaning::new(Means::Toggle, name).pressed(chosen),
+                (None, None, None) if word.on => Meaning::new(Means::Button, name).pressed(true),
+                (None, None, None) => Meaning::new(Means::Button, name),
             }
             .disabled(disabled)
         };

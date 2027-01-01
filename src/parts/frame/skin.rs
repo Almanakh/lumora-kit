@@ -9,6 +9,7 @@ use iced::border::Radius;
 use iced::widget::canvas::{Frame, LineCap, LineDash, Path, Stroke};
 use iced::{Background, Border, Color, Point, Rectangle, Renderer};
 
+use super::effects::{self, Effects};
 use super::{At, Line};
 use crate::finish::Drawn;
 use crate::scheme as look;
@@ -34,6 +35,8 @@ pub(in crate::parts) struct Skin {
     /// The line beyond the box and how far from it.
     ring: Option<(f32, Color, f32)>,
     shadow: Drawn,
+    /// What is done to the finished box.
+    pub effects: Effects,
 }
 
 impl Default for Skin {
@@ -46,6 +49,7 @@ impl Default for Skin {
             sides: [None; 4],
             ring: None,
             shadow: Drawn::NOTHING,
+            effects: Effects::NONE,
         }
     }
 }
@@ -96,11 +100,32 @@ impl Skin {
         clip: bool,
         content: impl FnOnce(&mut Renderer, &Rectangle),
     ) {
+        (self.effects).draw(
+            renderer,
+            bounds,
+            self.radius,
+            viewport,
+            |renderer, viewport| self.plain(renderer, bounds, viewport, clip, content),
+        );
+    }
+
+    /// The box with its content, before anything is done to it.
+    fn plain(
+        &self,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+        clip: bool,
+        content: impl FnOnce(&mut Renderer, &Rectangle),
+    ) {
         let over = |renderer: &mut Renderer| {
-            if !clip {
+            if clip {
+                // Inside its line, as a browser cuts it.
+                let line = self.line();
+                let (inside, corners) = (shrunk(bounds, line), tightened(self.radius, line));
+                effects::cut(renderer, inside, corners, viewport, content);
+            } else {
                 content(renderer, viewport);
-            } else if let Some(view) = viewport.intersection(&bounds) {
-                crate::finish::lifted(renderer, &view, |renderer| content(renderer, &view));
             }
             self.beyond(renderer, bounds);
         };

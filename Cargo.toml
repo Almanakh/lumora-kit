@@ -4,7 +4,7 @@
 [package]
 name = "lumora-kit"
 # Follows iced: 0.14 -> 0.1.x and 0.2.x.
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.88"
 description = "Parts, states, light and motion for iced windows — the widget kit of Lumora"
@@ -48,6 +48,12 @@ flex = ["dep:taffy"]
 # The inspector (`inspect`): a plate over the window with the box, role and tokens of the part under
 # the mouse. Off by default; the parts wrap themselves for it only while it is on.
 inspect = []
+# The `iced` of this build is `lumora-iced`, a fork of it: opens what needs a renderer that can draw a part of a
+# window into a picture, `parts::glass`, `surface::modal_blurred` and the effects of `parts::frame` and
+# `parts::flex`. Turn it on only where the whole program stands on the fork through `[patch.crates-io]`, for with
+# iced itself it does not build. Without a patch take the package `lumora-iced-kit`, which is this crate for
+# `lumora-iced`.
+lumora-iced = []
 # Finding parts by their meaning in a window without a window (`iced_test`).
 headless = ["dep:iced_test"]
 # `lumora_kit::testing`: a window without a window, a choice of look, frozen clocks, a mouse. Stable

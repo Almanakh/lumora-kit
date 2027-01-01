@@ -109,7 +109,9 @@ impl<'a, M> Page<'a, M> {
                 cell.now = Some(div.rules);
             }
             let rules = cell.rules();
-            let over = rules.z.is_some() || rules.css.position != css::Position::Static;
+            let over = rules.z.is_some()
+                || rules.css.position != css::Position::Static
+                || rules.skin.effects.any();
             cell.there = there && !rules.hidden;
             cell.over = over;
         }
@@ -267,10 +269,35 @@ impl<'a, M> Page<'a, M> {
         around
     }
 
+    /// The mouse as the box `at` has it: what is turned or moved around it, and the box itself, is
+    /// pressed where it is seen.
+    fn seen(&self, at: usize, layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::Cursor {
+        let cell = &self.cells[at];
+        let cursor = (cell.around).map_or(cursor, |around| self.seen(around, layout, cursor));
+        let effects = &cell.rules().skin.effects;
+        effects.cursor(layout.child(at).bounds(), cursor)
+    }
+
+    /// What of the box `at` may be seen in `viewport`, and how far it has been moved.
+    fn moved(&self, at: usize, layout: Layout<'_>, viewport: &Rectangle) -> (Rectangle, Vector) {
+        let cell = &self.cells[at];
+        let (view, by) = match cell.around {
+            Some(around) => self.moved(around, layout, viewport),
+            None => (*viewport, Vector::ZERO),
+        };
+        let effects = &cell.rules().skin.effects;
+        let bounds = layout.child(at).bounds();
+        (effects.view(bounds, &view), by + effects.moved(bounds))
+    }
+
     /// Whether the box `at` may be seen and pressed at the mouse: not cut away by one around it.
     fn open(&self, mut at: usize, layout: Layout<'_>, cursor: mouse::Cursor) -> bool {
         loop {
-            if self.cells[at].rules().clip && !cursor.is_over(layout.child(at).bounds()) {
+            if self.cells[at].rules().clip
+                && !self
+                    .seen(at, layout, cursor)
+                    .is_over(layout.child(at).bounds())
+            {
                 return false;
             }
             match self.cells[at].around {
@@ -287,7 +314,7 @@ impl<'a, M> Page<'a, M> {
                 cell.over
                     && cell.there
                     && !cell.rules().ghost
-                    && cursor.is_over(layout.child(*at).bounds())
+                    && (self.seen(*at, layout, cursor)).is_over(layout.child(*at).bounds())
                     && self.open(*at, layout, cursor)
             })
             .map(|(_, cell)| cell.turn)
@@ -309,10 +336,11 @@ impl<'a, M> Page<'a, M> {
             ghost |= self.cells[at].rules().ghost;
             around = self.cells[at].around;
         }
+        let seen = self.seen(at, layout, cursor);
         if ghost || self.cells[at].turn < cover || !self.open(at, layout, cursor) {
-            cursor.levitate()
+            seen.levitate()
         } else {
-            cursor
+            seen
         }
     }
 
@@ -565,6 +593,7 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
         let full: Vec<_> = self.full().collect();
         for (at, leaf) in full {
             let cursor = self.cursor(at, layout, cursor, cover);
+            let (view, _) = self.moved(at, layout, viewport);
             self.elements[leaf].as_widget_mut().update(
                 &mut tree.children[leaf],
                 event,
@@ -573,7 +602,7 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
                 renderer,
                 clipboard,
                 shell,
-                viewport,
+                &view,
             );
         }
     }
@@ -593,7 +622,7 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
                     &tree.children[leaf],
                     layout.child(at).child(0),
                     self.cursor(at, layout, cursor, cover),
-                    viewport,
+                    &self.moved(at, layout, viewport).0,
                     renderer,
                 )
             })
@@ -627,14 +656,16 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
     ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
         let mut places = vec![None; self.elements.len()];
         for (at, leaf) in self.full() {
-            places[leaf] = Some(layout.child(at).child(0));
+            let (_, by) = self.moved(at, layout, viewport);
+            places[leaf] = Some((layout.child(at).child(0), by));
         }
         let open: Vec<_> = (self.elements.iter_mut())
             .zip(&mut tree.children)
             .zip(places)
             .filter_map(|((element, tree), place)| {
                 let content = element.as_widget_mut();
-                content.overlay(tree, place?, renderer, viewport, translation)
+                let (place, by) = place?;
+                content.overlay(tree, place, renderer, viewport, translation + by)
             })
             .collect();
         (!open.is_empty()).then(|| overlay::Group::with_children(open).overlay())

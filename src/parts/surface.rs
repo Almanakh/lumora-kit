@@ -34,6 +34,11 @@ use crate::theme::{self, LightMode};
 use lumora_fx::material::{Halo, Panel};
 use lumora_fx::slab::Slab;
 
+#[cfg(feature = "lumora-iced")]
+mod blurred;
+#[cfg(feature = "lumora-iced")]
+pub use blurred::modal_blurred;
+
 /// How far inside the edge of the shape the content lies, at the sides (`x`) and
 /// at the top and bottom (`y`). The corner `(x, y)` of the content rectangle lies
 /// inside the arc of radius `radius`, so content never leaves the shape, and the

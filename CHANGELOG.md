@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 — 2027-01-01
+
+- The kit for [`lumora-iced`](https://crates.io/crates/lumora-iced), a fork of iced that can draw a part of a window into
+  a picture: the package `lumora-iced-kit`, the same code under another name, or the feature `lumora-iced` for a program
+  that takes the fork through `[patch.crates-io]`. On iced itself nothing changes.
+- With it `frame` and every box of `flex` have `opacity`, `filter`, `backdrop`, `rotate`, `scale`, `translate`,
+  `transform` and `origin`, done to the box with all that is in it, as in a browser; what is turned is pressed where it is
+  seen. `clip` cuts by the round corners.
+- `glass`: a plate of frosted glass whose words are read over anything.
+- `surface::modal_blurred`: a window over a page that is out of focus.
+- The kit builds with Rust 1.88 again, as it says. 0.2.0 and 0.2.1 asked for 1.95.
+- `clip` of a `frame` and of a box of `flex` cuts inside the line around it and not over it.
+
 ## 0.2.1 — 2027-01-01
 
 - `glide`: a notch of the wheel brings a view over in a few frames instead of a jump (`scroll-behavior: smooth`).

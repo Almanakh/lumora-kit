@@ -134,7 +134,7 @@ rules of a browser.
 | card and page backgrounds | `theme::panel()`, `theme::workspace()` |
 | `linear-gradient(90deg, …)` | two to eight colours — `iced::gradient::Linear` as a background; more of them, sharp edges, a hint, `in oklch`, `repeating-…` — `gradient::linear(90.0, [red, blue]).behind(content)` |
 | `radial-gradient(circle at 30% 40%, …)`, `conic-gradient(from 90deg, red 0 25%, gold 0)` | `gradient::radial([…]).circle().at(0.3, 0.4)`, `gradient::conic([stop(red).to(0.25), stop(gold).at(0.25)]).from(90.0)`; the ground of anything with `.behind(content).radius(…)`, or a picture with `.picture(size, scale)` |
-| `filter: blur(6px) brightness(0.8)` on a picture | `Filter::new().blur(6.0).brightness(0.8).picture(&picture)`: made once and shown with iced's `image`; also `.grayscale(1.0)`, `.sepia(1.0)`, `.hue_rotate(90.0)`, `.drop_shadow(0.0, 4.0, 6.0, shade)` and the others; `.color(color)` does the same to one colour. Not on a living part: iced draws none of them into a picture |
+| `filter: blur(6px) brightness(0.8)` on a picture | `Filter::new().blur(6.0).brightness(0.8).picture(&picture)`: made once and shown with iced's `image`; also `.grayscale(1.0)`, `.sepia(1.0)`, `.hue_rotate(90.0)`, `.drop_shadow(0.0, 4.0, 6.0, shade)` and the others; `.color(color)` does the same to one colour. On a living part only [on lumora-iced](#on-lumora-iced): iced draws none of them into a picture |
 | `mix-blend-mode`, `background-blend-mode` | `blend::Mode::Multiply.color(below, above)` of two colours, `.picture(&below, &above)` of two pictures; what is under a living part nobody knows |
 | `color-mix(in oklch, red 30%, blue)` | `blend::mix(Space::Oklch(Hue::Shorter), red, blue, 0.7)` |
 | `@keyframes`, `animation: pulse 1s ease 2 alternate` | `play(keyframes([(0.0, 1.0), (0.5, 0.4), (1.0, 1.0)]).lasts(second).repeat(Repeat::Times(2.0)).direction(Direction::Alternate), 1.0, \|light\| …)` in `keyframes`; `animation-play-state` — `.paused(…)`, `animationend` — `.on_end(message)`; `ease-in`, `ease-out`, `ease-in-out`, `linear` — `.ease(Ease::EASE_IN)`, `EASE_OUT`, `EASE_IN_OUT`, `LINEAR` |
@@ -160,14 +160,16 @@ sizes from `scale::…` and colours from `theme::…()`: a size has one name, it
 
 iced draws rectangles, letters and pictures one by one. A layer of it is cut by a rectangle, moved and made larger or
 smaller, and there is no picture of "all of this content" to do anything else with. So a few things of CSS can be done
-only to what is known beforehand, and the kit says so instead of drawing something near it:
+only to what is known beforehand, and the kit says so instead of drawing something near it. The first three rows
+are here in full [on lumora-iced](#on-lumora-iced), a fork of iced that has such a picture:
 
 | Not here | What there is |
 |---|---|
 | `backdrop-filter`, `filter` on living content | `filter` on a picture or a colour; a mat plate over its own ground — `lumora_fx::material` |
-| `mix-blend-mode` with what happens to be under | `blend` of two colours or two pictures |
 | `opacity` of a group | every colour weaker by the same share, `motion::fade`; where the parts of a group overlap, the lower one is seen |
-| `rotate`, `skew`, `clip-path`, `mask` on content | a picture and an icon turn (`.rotation(…)`), so does a canvas; content is cut by a rectangle |
+| `rotate`, `scale`, `skew`, a round `overflow: hidden` on content | a picture and an icon turn (`.rotation(…)`), so does a canvas; content is cut by a rectangle |
+| `clip-path` of another shape, `mask` | a picture that has the shape already |
+| `mix-blend-mode` with what happens to be under | `blend` of two colours or two pictures |
 | `letter-spacing`, `font-feature-settings`, `hyphens`, `text-shadow` | iced has no such words for a text; other figures are another font, `Fonts::numbers` |
 | `<sub>`, `<sup>`, `vertical-align` | `run("2").small()`, or the signs of the font |
 | `direction: rtl`, `writing-mode` | — |
@@ -175,6 +177,28 @@ only to what is known beforehand, and the kit says so instead of drawing somethi
 | `:focus-within` | a field and a group light up themselves; a box round them does not hear of it |
 | `float`, `columns` | a grid |
 | a screen reader | parts have their roles and names (`Meaning`) for tests and tools; iced does not hand them to the system yet |
+
+## On lumora-iced
+
+What these rows need is a renderer that draws a part of a window into a picture. [`lumora-iced`](https://crates.io/crates/lumora-iced),
+a fork of iced, has one; [how the kit is taken with it](https://github.com/Almanakh/lumora-kit#on-lumora-iced).
+The words stand in a `frame(…)` and in every box of `parts::flex`:
+
+| In CSS | In lumora-kit on lumora-iced |
+|---|---|
+| `opacity: 0.5` | `.opacity(0.5)`: of the box, its shadow and all that is in it |
+| `filter: grayscale(1) blur(2px)` | `.filter(Filter::NONE.grayscale(1.0).blur(2.0))`, the filter of iced and not the one for pictures; all of CSS but `drop-shadow()` and `url()`; `opacity()` is the word above |
+| `backdrop-filter: blur(12px)` | `.backdrop(Filter::NONE.blur(12.0))`, within the corners of the box |
+| `backdrop-blur-md bg-white/70 border` | `glass::glass(content)`: as much of the panel in it as keeps the words readable over anything |
+| `rotate: -6deg`, `scale: 1.05`, `translate: 4px 0` | `.rotate(Degrees(-6.0))`, `.scale(1.05)`, `.translate(4.0, 0.0)`; the neighbours stay, and a button in it is pressed where it is seen |
+| `transform: skew(10deg)`, `matrix(…)` | `.transform(Affine::skew(Degrees(10.0), Degrees(0.0)))`, `Affine { a, b, c, d, x, y }` |
+| `transform-origin: top left` | `.origin(0.0, 0.0)` |
+| `overflow: hidden` with `border-radius` | `.clip().radius(12.0)` |
+| `::backdrop { backdrop-filter: blur(4px) }` | `surface::modal_blurred(window, 4.0)` |
+
+Among the boxes of `parts::flex` such a box lies over the others, as in a browser. A change in time is that of any value: `keyframes::play` and
+`keyframes::Tween`. A box without any of these words costs nothing more; without a graphics card a large blur does:
+a plate of glass 400 × 300 takes about 30 ms.
 
 ## Flex and grid
 
@@ -226,7 +250,7 @@ let page: Element<_> = block([bar, cards]).into();
 | `@container`, another content for another width | the width in `.at` is that of the whole layout and not of the window, so it is `@container` already; for another content — `query::by_width(\|width\| …)` |
 
 What is not as in a browser: a size is always that of the whole box (`box-sizing: border-box`); there is
-no `float`; a cut (`.clip()`) has straight corners; an element that fills its room by its own word
+no `float`; a cut (`.clip()`) has straight corners, but [on lumora-iced](#on-lumora-iced); an element that fills its room by its own word
 (`Length::Fill`) comes in as `flex: 1`. A whole page is in `examples/page.rs`.
 
 ## Which plate, which fade
@@ -244,6 +268,7 @@ Some parts look alike. What each is for:
 | one thing on a panel: a sound, a choice, a row of an export | `card::card(content)` |
 | a list that lies lower than the panel around it | `card::well(content)` |
 | a dialog or a window over the window | `surface::modal(surface::dialog(title))`; bare: `surface::modal(surface::window(content))` |
+| a plate over a picture or a film that lets it through, [on lumora-iced](#on-lumora-iced) | `glass::glass(content)` |
 | a group of icon buttons | `tray::keys(keys)`; over a canvas: `tray::float_keys(keys)` |
 | several groups in one header, each with a small caption | `tool_group::group(caption, keys)` in `tool_group::line` |
 | a sunken place around something else than buttons | `tray::tray(content, width, height)` |

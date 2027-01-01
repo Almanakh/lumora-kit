@@ -306,6 +306,22 @@ pub const CATALOG: &[Part] = &[
         ground: Ground::Panel,
         specimens: frames,
     },
+    #[cfg(feature = "lumora-iced")]
+    Part {
+        // What is done to a box and all that is in it.
+        name: "effects",
+        cell: (152.0, 88.0),
+        ground: Ground::Panel,
+        specimens: effects,
+    },
+    #[cfg(feature = "lumora-iced")]
+    Part {
+        name: "glass",
+        // A plate over stripes of colour that go on beside it.
+        cell: (184.0, 120.0),
+        ground: Ground::Panel,
+        specimens: glasses,
+    },
     #[cfg(feature = "flex")]
     Part {
         name: "flex",
@@ -2263,6 +2279,125 @@ fn frames() -> Vec<Specimen> {
                 .background(ground)
                 .border(Line::Solid, 1.0, edge)
                 .radius(iced::border::radius(0.0).top_left(14.0).bottom_right(14.0)),
+        ),
+    ]
+}
+
+/// A box with a button in it and a shadow, and what may be done to all of it at once.
+#[cfg(feature = "lumora-iced")]
+fn effects() -> Vec<Specimen> {
+    use crate::form::Variant;
+    use crate::standard::scale;
+    use iced::{Affine, Degrees, Filter};
+    use parts::frame::{Framed, frame};
+    use parts::word::word;
+    let plate = || -> Framed<'static, ()> {
+        let button = word("Save").variant(Variant::Primary).on_press(());
+        frame(container(button).padding(scale::SPACE_2))
+            .background(theme::control())
+            .radius(scale::ROUNDED_MD)
+            .shadow(scale::SHADOW_FLOAT)
+    };
+    // Stripes wider and higher than the box: it cuts them on the right and below.
+    let cut = || -> Framed<'static, ()> {
+        let stripes = column(stripes()).width(96).height(48);
+        frame(stripes)
+            .width(72)
+            .height(32)
+            .background(theme::control())
+    };
+    let none = Filter::NONE;
+    vec![
+        captioned("Seen", "1", "whole", plate()),
+        captioned("Seen", "2", "opacity 0.6", plate().opacity(0.6)),
+        captioned("Seen", "3", "opacity 0.3", plate().opacity(0.3)),
+        captioned("Seen", "4", "blur 1.5", plate().filter(none.blur(1.5))),
+        captioned("Filter", "1", "grey", plate().filter(none.grayscale(1.0))),
+        captioned(
+            "Filter",
+            "2",
+            "darker",
+            plate().filter(none.brightness(0.6)),
+        ),
+        captioned("Filter", "3", "inverted", plate().filter(none.invert(1.0))),
+        captioned(
+            "Filter",
+            "4",
+            "another hue",
+            plate().filter(none.hue_rotate(Degrees(120.0))),
+        ),
+        captioned("Placed", "1", "turned", plate().rotate(Degrees(-8.0))),
+        captioned("Placed", "2", "smaller", plate().scale(0.75)),
+        captioned("Placed", "3", "moved", plate().translate(24.0, 6.0)),
+        captioned(
+            "Placed",
+            "4",
+            "slanted",
+            plate().transform(Affine::skew(Degrees(-12.0), Degrees(0.0))),
+        ),
+        captioned("Cut", "1", "square", cut().clip()),
+        captioned("Cut", "2", "round", cut().clip().radius(scale::ROUNDED_MD)),
+        captioned("Cut", "3", "pill", cut().clip().radius(16.0)),
+        captioned(
+            "Cut",
+            "4",
+            "one corner",
+            (cut().clip()).radius(iced::border::radius(0.0).bottom_right(20.0)),
+        ),
+    ]
+}
+
+/// Five stripes of colour, one under another.
+#[cfg(feature = "lumora-iced")]
+fn stripes() -> [Element<'static, ()>; 5] {
+    let inks = [
+        theme::accent(),
+        theme::text(),
+        theme::live(),
+        theme::series(3),
+        theme::danger(),
+    ];
+    inks.map(|ink| {
+        let all = iced::widget::Space::new().width(Length::Fill).height(16);
+        parts::frame::frame(all).background(ink).into()
+    })
+}
+
+/// Plates of glass over stripes of colour with a word on them.
+#[cfg(feature = "lumora-iced")]
+fn glasses() -> Vec<Specimen> {
+    use crate::standard::scale;
+    use iced::Filter;
+    use iced::widget::stack;
+    use parts::frame::Framed;
+    use parts::glass::glass;
+    let plate = || -> Framed<'static, ()> {
+        let words = text("On the glass")
+            .size(crate::standard::text(scale::TEXT_SM))
+            .line_height(crate::standard::line_height(scale::TEXT_SM));
+        glass(words)
+            .padding(scale::SPACE_3)
+            .margin(scale::SPACE_3)
+            .width(Length::Fill)
+    };
+    let over = |plate: Framed<'static, ()>| stack![column(stripes()), plate];
+    vec![
+        captioned("Glass", "1", "as it is", over(plate())),
+        captioned(
+            "Glass",
+            "2",
+            "with a shadow",
+            over(plate().shadow(scale::SHADOW_FLOAT)),
+        ),
+        captioned(
+            "Glass",
+            "3",
+            "less blur, a pill",
+            over(
+                plate()
+                    .backdrop(Filter::NONE.blur(4.0))
+                    .radius(scale::ROUNDED_XL + 6.0),
+            ),
         ),
     ]
 }
@@ -6132,8 +6267,11 @@ mod tests {
     fn every_part_has_a_row() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/parts");
         let named: Vec<&str> = CATALOG.iter().map(|part| part.name).collect();
-        // Not parts to look at: pieces of other parts (`mod`, `number`).
-        let pieces = ["mod", "number"];
+        // Not parts to look at: pieces of other parts (`mod`, `number`), and what this iced cannot draw.
+        let mut pieces = vec!["mod", "number"];
+        if cfg!(not(feature = "lumora-iced")) {
+            pieces.push("glass");
+        }
         let mut missing = Vec::new();
         for entry in std::fs::read_dir(&dir).expect("parts") {
             let path = entry.expect("file").path();

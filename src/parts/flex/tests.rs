@@ -311,3 +311,44 @@ fn a_button_keeps_its_word() {
     let said: Vec<&str> = said.iter().map(|(words, _)| words.as_str()).collect();
     assert_eq!(said, ["Add", "Basket", "Another one", "a b"]);
 }
+
+/// Every box in one that is turned or moved is pressed where it is seen; and what is moved lies over the
+/// next box, as with a height of its own.
+#[cfg(feature = "lumora-iced")]
+#[test]
+fn a_turned_or_moved_box_is_pressed_where_it_is_seen() {
+    let moved = |x| {
+        let page = flex([block([key(1)]).translate(50.0, 0.0), key(2)]);
+        pressed(page.into(), x)
+    };
+    assert_eq!(moved(20.0), Vec::<u8>::new(), "where it lay");
+    assert_eq!(moved(120.0), [1], "over the next one");
+    assert_eq!(moved(160.0), [2]);
+    let turned = |x| {
+        let two = flex([key(1), key(2)]).rotate(iced::Degrees(180.0));
+        pressed(flex([two, key(3)]).into(), x)
+    };
+    assert_eq!(turned(20.0), [2]);
+    assert_eq!(turned(170.0), [1]);
+    assert_eq!(turned(250.0), [3]);
+}
+
+/// Half of a box of boxes is the mean of it and of nothing at every point, and its corners cut them.
+#[cfg(feature = "lumora-iced")]
+#[test]
+fn the_effects_are_of_the_box_with_those_in_it() {
+    let size = Size::new(60.0, 40.0);
+    let page = || {
+        let inner = |ink| stone(40.0, 40.0).background(ink).margin_right(-20.0);
+        flex([inner(Color::WHITE), inner(Color::BLACK)])
+    };
+    let seen = |div: Div<'static, ()>| crate::testing::pixels(div.into(), size, 1.0);
+    let (none, whole) = (seen(page().opacity(0.0)), seen(page()));
+    for (at, half) in seen(page().opacity(0.5)).into_iter().enumerate() {
+        let mean = (u16::from(none[at]) + u16::from(whole[at])) / 2;
+        assert!(u16::from(half).abs_diff(mean) <= 2, "{at}: {half}, {mean}");
+    }
+    let cut = seen(page().width(60.0).radius(20.0).clip());
+    assert_eq!(cut[..4], none[..4], "the corner");
+    assert_ne!(whole[..4], none[..4]);
+}
