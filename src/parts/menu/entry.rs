@@ -678,10 +678,7 @@ fn text_w(text: &str, size: f32) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
-    let face = measure::Face {
-        size,
-        kind: measure::FontKind::Regular,
-    };
+    let face = measure::Face::new(size, measure::FontKind::Regular);
     (measure::measured(text, face) + measure::MEASURE_SLACK).ceil()
 }
 

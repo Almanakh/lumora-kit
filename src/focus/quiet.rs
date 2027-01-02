@@ -93,6 +93,33 @@ pub(crate) fn has_quiet(walk: impl FnOnce(&mut dyn Operation)) -> bool {
     find.0
 }
 
+/// Whether `event` is the one before a picture of the window.
+pub(crate) fn is_frame(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Window(iced::window::Event::RedrawRequested(_))
+    )
+}
+
+/// Whether a stop that `walk` goes over has the focus, a quiet one or any other (`:focus-within`).
+pub(crate) fn within(walk: impl FnOnce(&mut dyn Operation)) -> bool {
+    struct Find(bool);
+    impl Operation for Find {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            if !self.0 {
+                operate(self);
+            }
+        }
+
+        fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+            self.0 |= state.is_focused();
+        }
+    }
+    let mut find = Find(false);
+    walk(&mut Walk(&mut find, Hears::Every));
+    find.0
+}
+
 /// What a walk on its way through hears of the stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Hears {

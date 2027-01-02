@@ -356,6 +356,7 @@ fn drops(key: &str) -> Vec<Drop> {
                 ShadowColor::IslandShade => look::with(|look| look.materials.island_shade),
                 // A surface has no light of its own.
                 ShadowColor::Glow(_) => Color::TRANSPARENT,
+                ShadowColor::Own(color) => color,
             },
         })
         .collect()

@@ -5,21 +5,24 @@
 use std::borrow::Cow;
 
 use iced::advanced::clipboard::{self, Clipboard};
-use iced::advanced::graphics::text::Paragraph;
 use iced::advanced::graphics::text::cosmic_text::{Affinity, Cursor};
+use iced::advanced::graphics::text::{Paragraph, paragraph::shift};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad, Renderer as _};
 use iced::advanced::text::{Difference, Paragraph as _, Renderer as _, Span, Text};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Shell, mouse};
-use iced::widget::text::{Alignment, LineHeight, Shaping, Wrapping};
+use iced::widget::text::{Alignment, LineHeight, Shaping, Wrapping, draw_with_shadows};
 use iced::{
-    Color, Element, Event, Font, Length, Padding, Point, Rectangle, Renderer, Size, Theme,
+    Color, Element, Event, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Size, Theme,
     alignment, keyboard, touch,
 };
 
+use crate::measure::laid_out;
 use crate::standard::{self, scale};
 use crate::{chosen, focus};
+
+use super::hyphens;
 
 /// A text laid out from `spans`; `M` is what its links say.
 pub(super) struct Flow<'a, M> {
@@ -31,6 +34,8 @@ pub(super) struct Flow<'a, M> {
     pub line: f32,
     pub font: Font,
     pub color: Option<Color>,
+    /// Shadows of the letters and of the lines under them, the first on top.
+    pub shadows: Vec<Shadow>,
     pub align: Alignment,
     pub wrapping: Wrapping,
     pub width: Length,
@@ -66,6 +71,17 @@ impl Chosen {
         let last = std::cmp::max_by_key(self.from.1, self.to.1, key);
         (first, last)
     }
+
+    /// The same words after the lines of the text `old` were broken elsewhere, as in `new`.
+    fn follow(&mut self, old: &Paragraph, new: &Paragraph) {
+        let (old, new) = (&old.buffer().lines, &new.buffer().lines);
+        let Self { from, to } = self;
+        for at in [&mut from.0, &mut from.1, &mut to.0, &mut to.1] {
+            if let (Some(old), Some(new)) = (old.get(at.line), new.get(at.line)) {
+                at.index = hyphens::moved(old.text(), new.text(), at.index);
+            }
+        }
+    }
 }
 
 /// What a text remembers between two frames.
@@ -89,7 +105,6 @@ struct Kept {
 }
 
 /// The words as they were laid out last, if `tree` is that of a text of this file.
-#[cfg(feature = "flex")]
 pub(in crate::parts) fn words(tree: &Tree) -> Option<&Paragraph> {
     (tree.tag == tree::Tag::of::<Kept>()).then(|| &tree.state.downcast_ref::<Kept>().paragraph)
 }
@@ -114,14 +129,18 @@ fn pieces(paragraph: &Paragraph) -> Vec<Piece> {
                     piece.bounds.x = piece.bounds.x.min(glyph.x);
                     piece.bounds.width = right - piece.bounds.x;
                 }
-                _ => out.push(Piece {
-                    span: glyph.metadata,
-                    bounds: Rectangle::new(
-                        Point::new(glyph.x, run.line_top),
-                        Size::new(glyph.w, run.line_height),
-                    ),
-                    baseline: run.line_y,
-                }),
+                _ => {
+                    // A small piece over the line has its plate and its line under it there.
+                    let up = shift(paragraph.shifts(), glyph);
+                    out.push(Piece {
+                        span: glyph.metadata,
+                        bounds: Rectangle::new(
+                            Point::new(glyph.x, run.line_top - up),
+                            Size::new(glyph.w, run.line_height),
+                        ),
+                        baseline: run.line_y - up,
+                    });
+                }
             }
             open = true;
         }
@@ -137,7 +156,7 @@ fn between(paragraph: &Paragraph, (from, to): (Cursor, Cursor)) -> String {
         let text = line.text();
         let start = if at == from.line { from.index } else { 0 };
         let end = if at == to.line { to.index } else { text.len() };
-        out.push_str(text.get(start..end).unwrap_or_default());
+        out.push_str(&hyphens::taken(text, start, end));
         if at < to.line {
             out.push('\n');
         }
@@ -153,8 +172,8 @@ fn taken(paragraph: &Paragraph, at: Cursor, grain: Grain) -> (Cursor, Cursor) {
         Grain::Letter => (at, at),
         Grain::Line => (place(0), place(text.len())),
         Grain::Word => {
-            let kind = |sign: char| {
-                if sign.is_alphanumeric() || sign == '_' {
+            let kind = |at: usize, sign: char| {
+                if sign.is_alphanumeric() || sign == '_' || hyphens::inside_a_word(text, at) {
                     0
                 } else if sign.is_whitespace() {
                     1
@@ -163,22 +182,20 @@ fn taken(paragraph: &Paragraph, at: Cursor, grain: Grain) -> (Cursor, Cursor) {
                 }
             };
             // The sign under the mouse; past the end of the line, the last one.
-            let Some(under) = text[at.index..].chars().next().or(text.chars().next_back()) else {
+            let signs = || text.char_indices();
+            let under = signs().find(|(place, _)| *place >= at.index);
+            let Some(under) = under.or(signs().next_back()) else {
                 return (at, at);
             };
-            let same = |sign: &char| kind(*sign) == kind(under);
-            let before: usize = text[..at.index]
-                .chars()
-                .rev()
+            let same = |(at, sign): &(usize, char)| kind(*at, *sign) == kind(under.0, under.1);
+            let before = (signs().rev())
+                .skip_while(|(place, _)| *place >= at.index)
                 .take_while(same)
-                .map(char::len_utf8)
-                .sum();
-            let after: usize = text[at.index..]
-                .chars()
-                .take_while(same)
-                .map(char::len_utf8)
-                .sum();
-            (place(at.index - before), place(at.index + after))
+                .last();
+            let after = (signs().skip_while(|(place, _)| *place < at.index))
+                .find(|sign| !same(sign))
+                .map_or(text.len(), |(place, _)| place);
+            (place(before.map_or(at.index, |(at, _)| at)), place(after))
         }
     }
 }
@@ -216,12 +233,30 @@ impl<M> Flow<'_, M> {
         let lay = |spans: &[Span<'_>], height| {
             Paragraph::with_spans(self.text(spans, Size::new(room.width, height)))
         };
-        let Some(most) = self.lines else {
-            return lay(&self.spans, room.height);
-        };
         // Of a long text only the lines that may be seen are laid out, and one to know of the rest.
-        let height = (most as f32 + 1.0) * self.line;
-        let whole = lay(&self.spans, height);
+        let seen = self.lines.map(|most| (most as f32 + 1.0) * self.line);
+        let broken = self.breaks().then(|| {
+            let height = seen.unwrap_or(f32::INFINITY);
+            hyphens::put_in(
+                &self.spans,
+                room.width,
+                |spans| {
+                    Paragraph::with_spans(Text {
+                        align_x: Alignment::Default,
+                        ..self.text(spans, Size::new(room.width, height))
+                    })
+                },
+                |span| {
+                    let size = span.size.map_or(self.size, |size| size.0);
+                    laid_out("-", span.font.unwrap_or(self.font), size)
+                },
+            )
+        });
+        let spans = broken.as_deref().unwrap_or(&self.spans);
+        let (Some(most), Some(height)) = (self.lines, seen) else {
+            return lay(spans, room.height);
+        };
+        let whole = lay(spans, height);
         let lines = |laid: &Paragraph| laid.buffer().layout_runs().take(most + 1).count();
         if lines(&whole) <= most {
             return whole;
@@ -229,8 +264,8 @@ impl<M> Flow<'_, M> {
         let Some((start, end)) = last_line(&whole, most) else {
             return whole;
         };
-        let full: String = self.spans.iter().map(|span| span.text.as_ref()).collect();
-        let cut = |end: usize| lay(&cut_at(&self.spans, full[..end].trim_end().len()), height);
+        let full: String = spans.iter().map(|span| span.text.as_ref()).collect();
+        let cut = |end: usize| lay(&cut_at(spans, hyphens::before(&full, end)), height);
         // The longest start whose "…" still stands in the last line.
         let places: Vec<usize> = full[start..end]
             .char_indices()
@@ -239,6 +274,11 @@ impl<M> Flow<'_, M> {
             .collect();
         let fits = places.partition_point(|at| lines(&cut(*at)) <= most);
         cut(places[fits.saturating_sub(1)])
+    }
+
+    /// Whether a line may end inside a word with a hyphen.
+    fn breaks(&self) -> bool {
+        self.wrapping != Wrapping::None && hyphens::any(&self.spans)
     }
 
     /// What is at `at`, in points of the text: a link.
@@ -321,8 +361,12 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Flow<'_, M> {
             let same = said
                 && kept.lines == self.lines
                 && kept.paragraph.compare(self.text((), own)) == Difference::None;
-            if !same || (kept.room != room && self.lines.is_some()) {
-                kept.paragraph = self.laid(room);
+            if !same || (kept.room != room && (self.lines.is_some() || self.breaks())) {
+                let laid = self.laid(room);
+                if let Some(chosen) = kept.chosen.as_mut().filter(|_| said && self.breaks()) {
+                    chosen.follow(&kept.paragraph, &laid);
+                }
+                kept.paragraph = laid;
             } else if kept.room != room {
                 kept.paragraph.resize(room);
             }
@@ -349,7 +393,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Flow<'_, M> {
         // A reader of the window has the words that are seen.
         let kept = tree.state.downcast_mut::<Kept>();
         let lines = &kept.paragraph.buffer().lines;
-        let words: Vec<&str> = lines.iter().map(|line| line.text()).collect();
+        let words: Vec<_> = (lines.iter())
+            .map(|line| hyphens::plain(line.text()))
+            .collect();
         operation.text(None, layout.bounds(), &words.join("\n"));
         if self.links.iter().all(Option::is_none) {
             return;
@@ -516,10 +562,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Flow<'_, M> {
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some(clip) = bounds.intersection(viewport) else {
-            return;
-        };
         let kept = tree.state.downcast_ref::<Kept>();
+        // A letter over the first line or under the last one comes out of the text.
+        let raised = kept.paragraph.shifts().iter().map(|by| by.abs());
+        let letters = bounds.expand(Padding::from([raised.fold(0.0, f32::max), 0.0]));
+        if self.shadows.is_empty() && !letters.intersects(viewport) {
+            return;
+        }
         let origin = bounds.position() - Point::ORIGIN;
         let ink = self.color.unwrap_or(style.text_color);
         let dressed = (self.spans.iter())
@@ -569,30 +618,37 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Flow<'_, M> {
                 );
             }
         }
-        for piece in &pieces {
-            let Some(span) = self.spans.get(piece.span) else {
-                continue;
-            };
-            let size = span.size.map_or(self.size, |size| size.0);
-            let mut line = |down: f32| {
-                let at = piece.bounds.position() + origin;
-                let y = piece.baseline + down * size + origin.y;
-                renderer.fill_quad(
-                    Quad {
-                        bounds: stroke(at.x, y, piece.bounds.width, size * STROKE),
-                        ..Quad::default()
-                    },
-                    span.color.unwrap_or(ink),
-                );
-            };
-            if span.underline {
-                line(UNDER);
+        // The letters and the lines under them, in `shade` for a shadow of them.
+        let ink = |renderer: &mut Renderer, shade: Option<Color>, viewport: &Rectangle| {
+            for piece in &pieces {
+                let Some(span) = self.spans.get(piece.span) else {
+                    continue;
+                };
+                let size = span.size.map_or(self.size, |size| size.0);
+                let mut line = |down: f32| {
+                    let at = piece.bounds.position() + origin;
+                    let y = piece.baseline + down * size + origin.y;
+                    renderer.fill_quad(
+                        Quad {
+                            bounds: stroke(at.x, y, piece.bounds.width, size * STROKE),
+                            ..Quad::default()
+                        },
+                        shade.or(span.color).unwrap_or(ink),
+                    );
+                };
+                if span.underline {
+                    line(UNDER);
+                }
+                if span.strikethrough {
+                    line(-THROUGH);
+                }
             }
-            if span.strikethrough {
-                line(-THROUGH);
+            if let Some(clip) = letters.intersection(viewport) {
+                let ink = shade.unwrap_or(ink);
+                renderer.fill_paragraph(&kept.paragraph, bounds.position(), ink, clip);
             }
-        }
-        renderer.fill_paragraph(&kept.paragraph, bounds.position(), ink, clip);
+        };
+        draw_with_shadows(renderer, &self.shadows, bounds, viewport, ink);
         // A link that goes over the end of a line has a ring in each.
         let ringed = |piece: &&Piece| (kept.stops.get(piece.span)).is_some_and(focus::State::ring);
         for piece in pieces.iter().filter(ringed) {

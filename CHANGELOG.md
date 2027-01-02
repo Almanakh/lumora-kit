@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.4.0 — 2027-01-02
+
+Needs `lumora-iced` 0.14.2.
+
+- Room between letters, `letter-spacing`: `tracking` of a `prose` text, of a `run` in it, of a `text::label` and of a
+  `measure::Face`, so that "…" stands where the wider words end.
+- `run("2").sub()` and `.sup()`: small letters under the line and over it. The lines of the text stay where they were, and
+  a link among them, the number of a note, is pressed where it is seen.
+- A shadow of letters, `text-shadow`: `shadow` of a `prose` text and of a `text::label`, with the layers a `frame` takes.
+- `blend` of a `frame` and of every box of `flex`: how the box is laid on what is under it, `mix-blend-mode`, with the
+  seventeen modes of `blend::Mode`. `isolate` keeps it inside of a box, `isolation: isolate`.
+- `drop_shadow` of the same: a shadow by the shape of what is seen and not by the box, `filter: drop-shadow()`.
+- `mask::fade`: edges that fade away, for a list that goes on or a line longer than its room.
+- `mask::clip_path`: a part cut by a circle, an ellipse, a polygon, a smaller box or a path, `clip-path`. What is cut away
+  is not pressed either. `mask::mask`: a part seen through any other element, `mask-image`.
+- `ShadowColor::Own`: a layer of a shadow in a colour of your own.
+- Ready themes, `themes::Theme`: Light, Paper, Mist, Sage, Dark, Harbor, Pine, Ember and Plum. `Theme::ALL` is the list
+  for a settings page; `examples/themes.rs` is one window in all of them.
+- `scheme::Seed`: a theme of your own from a few colours. The panel is enough; the window, the words and the accent are
+  yours to say, and the hundred other colours are counted from them so that everything reads. Before, each was written by
+  hand, and what was forgotten stayed the grey of the sample.
+- `Palette::filled`: the colour of a switch that is on and of a bar that is done. A theme of a `Seed` gives them its
+  accent; in the samples they are grey as before.
+- `theme::window` paints the window in the colour that lies under the panels, `materials.base`. It was the ground of a
+  field, and light panels were hardly seen on it.
+- `testing::Theme` is `themes::Theme`, so a test can be drawn in any ready theme. `testing::SAMPLES` are the two it had,
+  `testing::palette(theme)` is a palette in the font of the tests.
+- `oklch::seen` and `oklch::unseen`: lightness as the eye takes it, where a step near black is as large as one near white.
+- `columns`: a text in columns of a width or of a number, even and with a line between them (`columns`, `column-rule`).
+  A heading stays with its text, and no line of a paragraph is left alone.
+- `Prose::hyphens`: words broken at the ends of the lines, where a function of the application says so. A soft hyphen in the
+  words (`&shy;`) is enough too; it was a break without a hyphen before.
+- `Bar::snap` and `Bar::snap_near`: a view that comes to rest at the things in it (`scroll-snap-type`, `mandatory` and
+  `proximity`), at their start, middle or end. A notch of the wheel goes to the next one.
+- `focus_within` of a `frame` and of every box of `flex`: another look while a part inside has the focus.
+- A text with `.align(Alignment::Center)` or `Right` stands there in its room. Only its lines were aligned to each other, and
+  all of them stood at the left.
+- The lines of a text are a whole number of pixels high, so they are equally far from each other.
+- `grid`: columns as wide as the longest of what is in them, `auto_fill([minmax(Track::MaxContent, Track::Fr(1.0))])`. As
+  many stand as fit with every name whole, and a single one is no wider than the grid. Before, such columns were one.
+- `Div::on_columns` tells how many columns stand in a grid, at first and when it changes: the arrow down goes so many
+  boxes on. `query::columns` counts those of a least width before the layout.
+- A `word` and a `chip` take all the room with `.width(Length::Fill)`, the word in the middle: a button as wide as its
+  cell. A number is a least width as before.
+- `segment::tabs(…).wide()`: tabs that share the room equally.
+- `Fold::on_shut`: a fold says that its body has gone, as `transitionend` does. What waits for an empty place, such as a
+  cell that was as wide as its grid, goes back then and not under a body that still folds.
+- An element that fills the width of its box is laid out once or twice instead of three or four times. A window with a
+  grid of 300 rows is laid out in a quarter less time, and stands where it stood.
+
 ## 0.3.0 — 2027-01-01
 
 The kit stands on [`lumora-iced`](https://crates.io/crates/lumora-iced) now, a fork of iced 0.14, and no longer on iced

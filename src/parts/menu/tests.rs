@@ -604,7 +604,7 @@ fn a_row_goes_into_the_light_over_the_duration_and_at_once_without_motion() {
 #[test]
 fn the_keys_of_an_item_read_on_a_lit_row() {
     let mut short = Vec::new();
-    for theme in crate::testing::Theme::EVERY {
+    for theme in crate::testing::Theme::ALL {
         crate::testing::update(|choice| {
             *choice = crate::testing::Choice {
                 theme,
@@ -868,7 +868,7 @@ fn a_menu_field_s_words_stand_on_the_labels_line() {
 #[test]
 fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
     use crate::scheme::{Dress, Palette, Place, Places, on, scope};
-    use crate::testing::Theme;
+    use crate::testing::{Theme, palette};
 
     let dress = |palette: Palette| Dress {
         tokens: palette.tokens,
@@ -876,7 +876,7 @@ fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
         app: palette.app,
         empty: palette.empty,
     };
-    let (light, dark) = (dress(Theme::Light.palette()), dress(Theme::Dark.palette()));
+    let (light, dark) = (dress(palette(Theme::Light)), dress(palette(Theme::Dark)));
     let places: &'static Places = Box::leak(Box::new(Places {
         panel: light,
         desk: light,
@@ -897,7 +897,7 @@ fn a_menu_opened_from_a_display_has_the_words_of_a_panel() {
             .vars(move |vars| {
                 vars.palette = Palette {
                     places: Some(places),
-                    ..Theme::Light.palette()
+                    ..palette(Theme::Light)
                 };
             })
             .into();

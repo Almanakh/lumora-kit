@@ -428,10 +428,7 @@ fn aside<'a, M: 'a>(words: Cow<'a, str>) -> (Element<'a, M>, f32) {
     let size = crate::standard::text(crate::standard::scale::TEXT_SM);
     let wide = crate::measure::measured(
         &words,
-        crate::measure::Face {
-            kind: crate::measure::FontKind::Regular,
-            size,
-        },
+        crate::measure::Face::new(size, crate::measure::FontKind::Regular),
     )
     .ceil();
     let words = crate::text::label(words.into_owned(), size)

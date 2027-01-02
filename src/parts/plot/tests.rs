@@ -549,7 +549,7 @@ fn the_words_of_the_scale_are_whole_in_the_upper_row() {
 /// inside the circle with a point to spare (a figure is about 0.73 of its size high).
 #[test]
 fn the_number_of_a_mark_reads_and_fits() {
-    for theme in testing::Theme::EVERY {
+    for theme in testing::Theme::ALL {
         testing::update(|choice| choice.theme = theme);
         let inks = Inks::of(theme::accent());
         for n in 0..8 {
@@ -750,7 +750,7 @@ fn a_name_is_read_with_its_own_line() {
 /// Switched off, a picture is itself nearer to its ground: every ink of it, and no light.
 #[test]
 fn a_picture_of_what_is_off_goes_toward_the_ground() {
-    for theme in testing::Theme::EVERY {
+    for theme in testing::Theme::ALL {
         testing::update(|choice| choice.theme = theme);
         let on = Inks::of(theme::accent());
         let off = on.disabled(true);

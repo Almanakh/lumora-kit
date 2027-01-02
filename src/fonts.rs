@@ -75,7 +75,7 @@ mod tests {
     fn wear(fonts: Fonts) {
         let palette = Palette {
             fonts,
-            ..testing::Theme::Dark.palette()
+            ..testing::palette(testing::Theme::Dark)
         };
         scheme::set(Look::build(palette, Options::default()));
     }
@@ -97,7 +97,7 @@ mod tests {
     fn a_line_is_measured_in_the_font_of_its_role() {
         type Role = fn(&mut Fonts);
         let line = "iiiiiiiiii";
-        let width = |kind| measured(line, Face { size: 14.0, kind });
+        let width = |kind| measured(line, Face::new(14.0, kind));
         wear(Fonts::every(testing::FONT));
         let narrow = width(FontKind::Regular);
         let roles: [(FontKind, Role); 4] = [

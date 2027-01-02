@@ -163,10 +163,10 @@ fn measure(words: &str, glyph: bool, pad: f32, parts: &[Part]) -> f32 {
     });
     let text = crate::measure::measured(
         words,
-        crate::measure::Face {
-            size: crate::standard::text(crate::standard::scale::TEXT_SM),
-            kind: kind_of(strong),
-        },
+        crate::measure::Face::new(
+            crate::standard::text(crate::standard::scale::TEXT_SM),
+            kind_of(strong),
+        ),
     );
     // An icon alone has no gap after it: there is no word to keep it from.
     let gap = if words.is_empty() { 0.0 } else { ICON_GAP };
@@ -229,6 +229,8 @@ pub struct Word<'a, M> {
     height: f32,
     /// Minimum width: buttons of one column have the same width.
     min_width: f32,
+    /// It takes the room it is in, or a share of it ([`Word::width`]).
+    fills: Option<Length>,
     /// A square of this side with the word in its middle ([`Word::square`]).
     square: Option<f32>,
     /// No plate at rest ([`Word::bare`]).
@@ -280,6 +282,7 @@ pub fn word<'a, M>(words: impl Into<String>) -> Word<'a, M> {
         bar: false,
         height: HEIGHT,
         min_width: 0.0,
+        fills: None,
         square: None,
         bare: false,
         text_size: crate::standard::text(crate::standard::scale::TEXT_SM),
@@ -581,11 +584,19 @@ impl<'a, M> Word<'a, M> {
         }
     }
 
-    /// At least `width` wide: the word on the left, the rest is empty.
+    /// Its width. `Length::Fill`: all the room it is in, a cell of a grid or a row of its own, with the word in
+    /// the middle (`w-full`). A number: at least so wide, with the word on the left and the rest empty, so that
+    /// buttons of one column have the same width.
     #[must_use]
-    pub fn width(self, width: f32) -> Self {
+    pub fn width(self, width: impl Into<Length>) -> Self {
+        let (min_width, fills) = match width.into() {
+            Length::Fixed(width) => (width, None),
+            Length::Shrink => (0.0, None),
+            fills => (0.0, Some(fills)),
+        };
         Self {
-            min_width: width,
+            min_width,
+            fills,
             ..self
         }
     }
@@ -911,6 +922,7 @@ impl<'a, M: Clone + 'a> From<Word<'a, M>> for Element<'a, M> {
             tray: word.tray,
             height: measure.map_or(word.height, |kind| kind.live().height),
             min_width: word.min_width,
+            fills: word.fills.filter(|_| word.square.is_none()),
             square: word.square,
             circle: word.circle,
             status: word.status,
@@ -1026,7 +1038,7 @@ fn grown(words: &str, size: f32, now: bool, to: bool) -> f32 {
     }
     let width = |strong: bool| {
         let kind = kind_of(strong);
-        crate::measure::measured(words, crate::measure::Face { size, kind }).ceil()
+        crate::measure::measured(words, crate::measure::Face::new(size, kind)).ceil()
     };
     (width(to) - width(now)).max(0.0)
 }
@@ -1087,6 +1099,7 @@ struct Raw<'a, M> {
     tray: bool,
     height: f32,
     min_width: f32,
+    fills: Option<Length>,
     square: Option<f32>,
     /// Where the press circle of a shown press stands ([`Word::pressed_at`]).
     circle: Option<Point>,
@@ -1169,8 +1182,8 @@ impl<M> Raw<'_, M> {
 
 impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
     fn size(&self) -> Size<Length> {
-        let width = self.face.map_or(Length::Shrink, |face| face.width);
-        Size::new(width, Length::Fixed(self.height))
+        let width = self.face.map(|face| face.width).or(self.fills);
+        Size::new(width.unwrap_or(Length::Shrink), Length::Fixed(self.height))
     }
 
     fn tag(&self) -> tree::Tag {
@@ -1216,15 +1229,15 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Raw<'_, M> {
             .layout(&mut tree.children[0], renderer, &loose);
         let size = label.size();
         let pad = self.pad();
-        let width = match self.square {
-            Some(side) => side,
-            None => face_width.unwrap_or_else(|| {
-                (pad + self.icon_w() + size.width.ceil() + self.spare + pad).max(self.min_width)
-            }),
-        };
-        // In a square the icon and the word stand in its middle together.
-        let x = match self.square {
-            Some(side) => ((side - self.icon_w() - size.width) / 2.0).max(0.0) + self.icon_w(),
+        let own =
+            || (pad + self.icon_w() + size.width.ceil() + self.spare + pad).max(self.min_width);
+        // Where the room is asked to be no larger than what is in it, there is nothing to fill.
+        let fills = self.fills.is_some() && !limits.compression().width;
+        let filled = Some(limits.max().width).filter(|width| fills && width.is_finite());
+        let width = (self.square.or(face_width)).or(filled).unwrap_or_else(own);
+        // In a square, and in the room it fills, the icon and the word stand in the middle together.
+        let x = match self.square.or(filled) {
+            Some(width) => ((width - self.icon_w() - size.width) / 2.0).max(0.0) + self.icon_w(),
             None => pad + self.icon_w() + (self.spare / 2.0).floor(),
         };
         let label = label.move_to(Point::new(x, ((self.height - size.height) / 2.0).max(0.0)));
@@ -1821,6 +1834,53 @@ mod tests {
         assert!((grew - want).abs() <= 1.0, "{grew} instead of {want}");
     }
 
+    /// A button that fills its room is as wide as it, with the word in the middle, and is as wide as its word
+    /// where the room is only what is in it. A number is a least width, and the word stays on the left.
+    #[test]
+    fn a_button_fills_the_room_it_is_told_to() {
+        let middle = |view: Element<'static, ()>| {
+            let texts = crate::testing::texts(view, Size::new(300.0, 40.0));
+            (texts.iter().map(|(_, at)| at.x + at.width / 2.0)).collect::<Vec<_>>()
+        };
+        let near = |found: Vec<f32>, right: &[f32]| {
+            assert_eq!(found.len(), right.len());
+            for (found, right) in found.iter().zip(right) {
+                assert!((found - right).abs() <= 1.0, "{found} and not {right}");
+            }
+        };
+        let wide = |words: &str| word::<()>(words).on_press(()).width(Length::Fill);
+        near(middle(wide("Save").into()), &[150.0]);
+        near(middle(wide("Save").tip("Keeps it").into()), &[150.0]);
+        let row = iced::widget::row![wide("No"), wide("Anything at all"), wide("Yes")];
+        near(middle(row.into()), &[50.0, 150.0, 250.0]);
+        let chip = crate::parts::chips::chip("Verse", true).width(Length::FillPortion(2));
+        near(
+            middle(iced::widget::row![wide("No"), chip].into()),
+            &[50.0, 200.0],
+        );
+        assert!(middle(word::<()>("Save").width(300.0).into())[0] < 40.0);
+        // What is too long is cut at the end, inside its share.
+        let long = wide("Words that do not fit into a third");
+        let texts = crate::testing::texts(
+            iced::widget::row![wide("A"), long, wide("B")].into(),
+            Size::new(300.0, 40.0),
+        );
+        assert!(
+            texts[1].1.x > 100.0 && texts[1].1.x + texts[1].1.width < 200.0,
+            "{texts:?}"
+        );
+        let natural = width_of(word("Save"));
+        let shrunk = container(wide("Save")).width(Length::Shrink);
+        let all = crate::testing::texts(
+            iced::widget::row![shrunk, word::<()>("B").on_press(())].into(),
+            Size::new(300.0, 40.0),
+        );
+        assert!(
+            (all[1].1.x - natural - free_pad()).abs() <= 1.5,
+            "{all:?}, {natural}"
+        );
+    }
+
     /// The width a word button takes in the window's own font.
     fn width_of(word: Word<'static, ()>) -> f32 {
         let renderer = iced::futures::executor::block_on(
@@ -2382,7 +2442,7 @@ mod tests {
     fn main_and_danger_words_read_in_every_theme() {
         use crate::testing::Theme as ThemeName;
         use crate::theme::accent::contrast;
-        for theme in ThemeName::EVERY {
+        for theme in ThemeName::ALL {
             crate::testing::update(|choice| choice.theme = theme);
             crate::testing::rebuild();
             look::with(|look| {
@@ -2435,7 +2495,7 @@ mod chip_ring_tests {
     /// press circle, in both themes (it stood at 1.27 in Light).
     #[test]
     fn an_unchosen_chip_s_ring_is_seen() {
-        for theme in Theme::EVERY {
+        for theme in Theme::ALL {
             kit::update(|c| {
                 *c = Choice {
                     theme,

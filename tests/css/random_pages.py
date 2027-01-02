@@ -3,15 +3,17 @@
     python3 random_pages.py
 
 `measure.cjs` then measures them in Chromium into `random.txt`. A page is always the same for its number, so
-those the test knows to stand apart (`parts::flex::browser`) keep their names. The first half has the rules any
-page has (`usual`), the second also rare ones (`rare`): a shape, places outside the line, shares below one,
-margins below nothing.
+those the test knows to stand apart (`parts::flex::browser`) keep their names. The first ones have the rules any
+page has (`usual`), the next also rare ones (`rare`): a shape, places outside the line, shares below one,
+margins below nothing. In the last (`filled`) some boxes are rows of their own, words and a stone at the end
+(`class="row"`, its rules are in `measure.cjs`): in the kit an element that fills its width, in a box.
 """
 
 import pathlib
 import random
 
 PAGES = 200
+FILLED = 100
 WORDS = (
     "Rain falls hours in the field a leaf of clover gathered incomprehensibilities one cup with milk "
     "apples and cherry under that long winter road"
@@ -42,9 +44,10 @@ ROWS = ["40px 1fr", "auto auto", "1fr 2fr", "60px", "minmax(30px, auto) 50px"]
 
 
 class Page:
-    def __init__(self, number, rare):
+    def __init__(self, number, rare=False, filled=False):
         self.r = random.Random(number)
         self.rare = rare
+        self.filled = filled
         self.left = self.r.choice([3, 5, 8, 12])
 
     def some(self, share):
@@ -173,8 +176,15 @@ class Page:
             css["font-size"], css["line-height"] = ("20px", "28px") if large else ("11px", "14px")
         return words
 
-    def box(self, around=None, deep=0):
-        """One box with all that is in it."""
+    def row(self, css, around, line):
+        """The class of a box that is a row of its own: how it takes its room where nothing is said of it."""
+        if "width" in css or around == "block":
+            return ' class="row"'
+        fills = "wide" if around == "grid" else "grow" if line else "across"
+        return f' class="row {fills}"'
+
+    def box(self, around=None, deep=0, line=False):
+        """One box with all that is in it. `line`: it stands beside the others around it, in a line."""
         inner = deep < 3 and self.left > 2 and self.some(0.45 if deep == 1 else 0.3)
         css = {}
         kind = None
@@ -192,23 +202,29 @@ class Page:
                 getattr(self, f"in_{around}")(css)
             self.size(css)
             self.room(css, deep > 1)
+        row = ""
         if kind is None:
             inside = self.leaf(css)
+            if self.filled and inside and self.some(0.6):
+                row = self.row(css, around, line)
         else:
             count = self.one([1, 2, 3, 3, 4, 5]) if deep else self.one([2, 3, 4, 5])
-            inside = "".join(self.box(kind, deep + 1) for _ in range(count) if self.left > 0) or "<div>a</div>"
+            along = kind == "flex" and "column" not in css.get("flex-direction", "")
+            inside = (self.box(kind, deep + 1, along) for _ in range(count) if self.left > 0)
+            inside = "".join(inside) or "<div>a</div>"
         style = "; ".join(f"{name}:{value}" for name, value in css.items())
-        return f'<div style="{style}">{inside}</div>' if style else f"<div>{inside}</div>"
+        style = f' style="{style}"' if style else ""
+        return f"<div{row}{style}>{inside}</div>"
 
 
-def pages(count):
-    for rare in (False, True):
+def pages():
+    for kind, count in (("usual", PAGES), ("rare", PAGES), ("filled", FILLED)):
         for number in range(count):
-            name = f"{'rare' if rare else 'usual'}-{number}"
-            yield f'<page name="{name}"><div style="position:relative">{Page(number, rare).box()}</div></page>'
+            page = Page(number, rare=kind == "rare", filled=kind == "filled")
+            yield f'<page name="{kind}-{number}"><div style="position:relative">{page.box()}</div></page>'
 
 
 if __name__ == "__main__":
     path = pathlib.Path(__file__).with_name("random.html")
-    text = "\n".join(["<!-- Written by `random_pages.py`. -->", *pages(PAGES)])
+    text = "\n".join(["<!-- Written by `random_pages.py`. -->", *pages()])
     path.write_text(text + "\n", encoding="utf-8", newline="\n")

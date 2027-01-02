@@ -1247,7 +1247,7 @@ mod signal_tests {
     /// that reads as text — never a grey at the threshold, which reads as "off".
     #[test]
     fn the_icon_on_a_tone_reads_as_on() {
-        for theme in Theme::EVERY {
+        for theme in Theme::ALL {
             kit::update(|c| {
                 *c = Choice {
                     theme,

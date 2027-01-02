@@ -137,7 +137,7 @@ fn the_chosen_row_under_the_mouse_stays_in_the_colour_of_selection() {
     /// A neutral selection has next to no colour to lose: a rounding of its chroma is not a loss.
     const GREY: f32 = 0.002;
     let mut wrong = Vec::new();
-    for theme in crate::testing::Theme::EVERY {
+    for theme in crate::testing::Theme::ALL {
         crate::testing::update(|choice| {
             *choice = crate::testing::Choice {
                 theme,
@@ -166,7 +166,7 @@ fn the_chosen_row_under_the_mouse_stays_in_the_colour_of_selection() {
 #[test]
 fn the_words_and_the_note_read_on_every_fill() {
     let mut short = Vec::new();
-    for theme in crate::testing::Theme::EVERY {
+    for theme in crate::testing::Theme::ALL {
         crate::testing::update(|choice| {
             *choice = crate::testing::Choice {
                 theme,

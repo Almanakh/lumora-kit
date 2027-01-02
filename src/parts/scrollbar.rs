@@ -44,6 +44,10 @@ use crate::state::Status;
 use crate::style::{Case, Part, State as Pseudo};
 use crate::transition::{Between, Fade};
 
+mod snap;
+
+pub use snap::Snap;
+
 /// The minimum thumb length, logical pixels: anything shorter is hard to hit
 /// with the mouse.
 pub const MIN_THUMB: f32 = 24.0;
@@ -133,6 +137,8 @@ pub struct Bar<'a, M> {
     mode: Mode,
     /// How far past the right edge of the view the bar lies ([`Bar::outside`]).
     out: f32,
+    /// Where the view comes to rest, if not anywhere.
+    rest: Option<snap::Rule>,
 }
 
 /// Wraps a vertically scrolling `scrollable` in the kit's bar.
@@ -155,7 +161,31 @@ impl<'a, M: 'a> Bar<'a, M> {
             status: None,
             mode: Mode::Embed,
             out: 0.0,
+            rest: None,
         }
+    }
+
+    /// The view always comes to rest at a thing in it (`scroll-snap-type: mandatory`): a page, a card, a picture
+    /// of a row. The things are the children of the content, the column or the row in the `scrollable`.
+    ///
+    /// ```ignore
+    /// scrollbar::both(scrollable(row(cards)).direction(..)).snap(Snap::Start)
+    /// ```
+    ///
+    /// A notch of the wheel goes to the next thing at the least, however long that is. A touchpad and the thumb
+    /// move the view freely, and it goes to the nearest thing when they let it go. In a thing longer than the
+    /// view it stops anywhere.
+    #[doc(alias("scroll-snap-type", "scroll-snap-align", "carousel"))]
+    pub fn snap(mut self, snap: Snap) -> Self {
+        self.rest = Some(snap::Rule { snap, near: false });
+        self
+    }
+
+    /// The view comes to rest at a thing only if it stopped near one, no further than a third of the view
+    /// (`scroll-snap-type: proximity`).
+    pub fn snap_near(mut self, snap: Snap) -> Self {
+        self.rest = Some(snap::Rule { snap, near: true });
+        self
     }
 
     /// Show in state `status` without a mouse (catalogues, reference frames): pressed as while the
@@ -238,6 +268,8 @@ struct State {
     fades: [Fade; 2],
     /// The way of the view to where the wheel sent it.
     glide: crate::glide::Glide,
+    /// Where it has come to rest ([`Bar::snap`]).
+    rest: snap::Rest,
 }
 
 /// Puts the `scrollable` itself at an offset (does not visit nested ones).
@@ -548,6 +580,71 @@ impl<M> Bar<'_, M> {
         })
     }
 
+    /// Where a view that was sent to `to` stops, by the rule of the bar: from `from`, if a notch sent it.
+    /// Remembers the things it stops at.
+    fn stop(
+        &self,
+        state: &mut State,
+        layout: Layout<'_>,
+        to: Vector,
+        from: Option<Vector>,
+    ) -> Vector {
+        let content = (layout.children().next()).and_then(|view| view.children().next());
+        let (Some(rule), Some((view, _)), Some(content)) = (self.rest, self.sizes(layout), content)
+        else {
+            return to;
+        };
+        let (mut stop, end) = (to, self.end(layout));
+        for (at, (axis, on)) in self.axes().into_iter().enumerate() {
+            state.rest.held[at] = None;
+            if !on || axis.pick(end) <= 0.0 {
+                continue;
+            }
+            let things = content.children().map(|thing| thing.bounds());
+            let way = snap::Way {
+                view: axis.len(view.size()),
+                end: axis.pick(end),
+                to: axis.pick(to),
+                from: from.map(|from| axis.pick(from)),
+            };
+            let things = snap::things(axis, content.bounds(), things);
+            let (place, held) = rule.stop(way, &things);
+            *snap::along(axis, &mut stop) = place;
+            state.rest.held[at] = held;
+        }
+        stop
+    }
+
+    /// Where the view belongs after its things have got other sizes: at the things it stood at.
+    fn held(&self, state: &State, layout: Layout<'_>) -> Vector {
+        let mut place = state.offset;
+        let content = (layout.children().next()).and_then(|view| view.children().next());
+        let (Some(rule), Some((view, _)), Some(content)) = (self.rest, self.sizes(layout), content)
+        else {
+            return place;
+        };
+        let end = self.end(layout);
+        for ((axis, _), held) in self.axes().into_iter().zip(state.rest.held) {
+            let Some(thing) = held.and_then(|at| content.children().nth(at)) else {
+                continue;
+            };
+            let things = snap::things(axis, content.bounds(), std::iter::once(thing.bounds()));
+            let way = snap::Way {
+                view: axis.len(view.size()),
+                end: axis.pick(end),
+                to: axis.pick(place),
+                from: None,
+            };
+            *snap::along(axis, &mut place) = snap::Rule {
+                near: false,
+                ..rule
+            }
+            .stop(way, &things)
+            .0;
+        }
+        place
+    }
+
     /// Layout of `scrollable` and its content: sizes of the iced view and the content.
     fn sizes(&self, layout: Layout<'_>) -> Option<(Rectangle, Size)> {
         let scroll = layout.children().next()?;
@@ -725,7 +822,20 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
         let scroll = layout::Node::with_children(view, node.children().to_vec());
         let node = layout::Node::with_children(total, vec![scroll]);
         tree.state.downcast_mut::<State>().reserve = reserve;
-        self.probe(tree, Layout::new(&node), renderer);
+        let layout = Layout::new(&node);
+        self.probe(tree, layout, renderer);
+        if self.rest.is_some() {
+            let sizes = (self.sizes(layout))
+                .map_or((Size::ZERO, Size::ZERO), |(view, full)| (view.size(), full));
+            let state = tree.state.downcast_mut::<State>();
+            let was = std::mem::replace(&mut state.rest.sizes, sizes);
+            if was != sizes && state.glide.to().is_none() && state.rest.due.is_none() {
+                let place = self.held(state, layout);
+                if place != state.offset {
+                    self.put(tree, layout, renderer, place);
+                }
+            }
+        }
         node
     }
 
@@ -747,6 +857,14 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
         let state = tree.state.downcast_mut::<State>();
         if state.offset != before {
             state.glide.stop();
+            if self.rest.is_some() {
+                let to = state.offset;
+                let place = self.stop(state, layout, to, None);
+                state.rest.due = None;
+                if place != to {
+                    self.put(tree, layout, renderer, place);
+                }
+            }
         }
     }
 
@@ -770,6 +888,23 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
             event,
             Event::Window(iced::window::Event::RedrawRequested(_))
         ) {
+            let state = tree.state.downcast_mut::<State>();
+            if let Some(due) = state.rest.due
+                && state.grab.is_none()
+            {
+                if crate::motion::now() < due {
+                    shell.request_redraw_at(due);
+                } else {
+                    state.rest.due = None;
+                    let seen = state.offset;
+                    let to = self.stop(state, layout, seen, None);
+                    if crate::motion::enabled() {
+                        state.glide.go(seen, to);
+                    } else {
+                        self.put(tree, layout, renderer, to);
+                    }
+                }
+            }
             let state = tree.state.downcast_mut::<State>();
             if let Some(seen) = state.glide.step() {
                 let more = state.glide.to().is_some();
@@ -850,7 +985,11 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
                     }
                 }
                 (Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)), Some(_)) => {
-                    tree.state.downcast_mut::<State>().grab = None;
+                    let state = tree.state.downcast_mut::<State>();
+                    state.grab = None;
+                    if self.rest.is_some() {
+                        state.rest.due = Some(crate::motion::now());
+                    }
                     pass[0] = Some((event.clone(), cursor));
                     ours = true;
                 }
@@ -929,8 +1068,8 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
             // Moved by anything but a notch — the thumb, a key, a touchpad — the view stays where that
             // put it.
             let end = self.end(layout);
-            let glide = &mut tree.state.downcast_mut::<State>().glide;
-            if notch(event) && crate::glide::allowed() {
+            let state = tree.state.downcast_mut::<State>();
+            if notch(event) && (crate::glide::allowed() || self.rest.is_some()) {
                 // The offset is told in whole pixels; the end of the content may be between two.
                 let by = |before: f32, after: f32, end: f32| {
                     if after > before && after + 1.0 > end {
@@ -940,11 +1079,24 @@ impl<M> Widget<M, Theme, Renderer> for Bar<'_, M> {
                     }
                 };
                 let by = Vector::new(by(before.x, after.x, end.x), by(before.y, after.y, end.y));
-                glide.send(before, by, end);
-                self.put(tree, layout, renderer, before);
+                let sent = state.glide.sent(before, by, end);
+                let from = state.glide.to().unwrap_or(before);
+                let to = self.stop(state, layout, sent, Some(from));
+                state.rest.due = None;
+                if crate::glide::allowed() {
+                    state.glide.go(before, to);
+                    self.put(tree, layout, renderer, before);
+                } else {
+                    self.put(tree, layout, renderer, to);
+                }
                 shell.request_redraw();
             } else {
-                glide.stop();
+                state.glide.stop();
+                if self.rest.is_some() {
+                    let due = crate::motion::now() + snap::QUIET;
+                    state.rest.due = Some(due);
+                    shell.request_redraw_at(due);
+                }
             }
         }
     }
@@ -1394,6 +1546,136 @@ mod tests {
         assert_eq!(scrolls_of(ui).last(), Some(&300.0));
         crate::glide::allow(false);
         crate::motion::freeze(None);
+    }
+
+    /// Six cards `high` points high in a view of 100.
+    fn cards<'a>(high: f32, rest: impl Fn(Bar<'a, Msg>) -> Bar<'a, Msg>) -> Element<'a, Msg> {
+        use iced::widget::{column, scrollable, space};
+        let cards = (0..6).map(|_| space().width(Length::Fill).height(high).into());
+        rest(vertical(
+            scrollable(column(cards))
+                .id("cards")
+                .on_scroll(|viewport| Msg::Scroll(viewport.absolute_offset().y))
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ))
+        .into()
+    }
+
+    fn live_cards<'a>(
+        (high, view): (f32, f32),
+        rest: impl Fn(Bar<'a, Msg>) -> Bar<'a, Msg>,
+    ) -> iced_test::Simulator<'a, Msg> {
+        let room = Size::new(120.0, view);
+        iced_test::Simulator::with_size(iced::Settings::default(), room, cards(high, rest))
+    }
+
+    /// A view that rests at its cards: a notch goes to the next one, a touchpad moves it freely and it
+    /// goes to the nearest when the fingers stop, and so does a thumb that was let go.
+    #[test]
+    fn a_view_comes_to_rest_at_its_things() {
+        const NOTCH: mouse::ScrollDelta = mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 };
+        let piece = |y| mouse::ScrollDelta::Pixels { x: 0.0, y };
+        crate::motion::freeze_now();
+        let start = |bar: Bar<'static, Msg>| bar.snap(Snap::Start);
+
+        // A notch is 60 points, and the page it came from would be the nearer one.
+        let pages = (200.0, 200.0);
+        let mut ui = live_cards(pages, start);
+        wheeled(&mut ui, NOTCH, 2);
+        assert_eq!(scrolls_of(ui).last(), Some(&200.0));
+        crate::glide::allow(true);
+        let mut ui = live_cards(pages, start);
+        wheeled(&mut ui, NOTCH, 4);
+        wheeled(&mut ui, NOTCH, 20);
+        let seen = scrolls_of(ui);
+        assert!(seen.len() > 8, "{seen:?}");
+        assert_eq!(seen.last(), Some(&400.0), "two notches in a row");
+        crate::glide::allow(false);
+
+        for (by, want) in [(-30.0, 0.0), (-50.0, 80.0)] {
+            let mut ui = live_cards((80.0, 100.0), start);
+            wheeled(&mut ui, piece(by), 5);
+            wheeled(&mut ui, piece(0.0), 30);
+            let seen = scrolls_of(ui);
+            assert_eq!(seen[0], -by, "first where the fingers put it");
+            assert!((seen.last().unwrap() - want).abs() < 0.01, "{seen:?}");
+            assert!(seen.len() > 5, "it goes there, not jumps: {seen:?}");
+        }
+        // One that rests only near a thing stays between two.
+        let mut ui = live_cards((80.0, 100.0), |bar| bar.snap_near(Snap::Start));
+        wheeled(&mut ui, piece(-40.0), 30);
+        assert_eq!(scrolls_of(ui), [40.0]);
+
+        let mut ui = live_cards((80.0, 100.0), start);
+        let at = Point::new(112.0, 12.0);
+        let to = Point::new(112.0, 22.0);
+        ui.point_at(at);
+        let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: to })]);
+        // However long it is held, it stays in the hand.
+        for _ in 0..20 {
+            crate::motion::advance(std::time::Duration::from_millis(16));
+            let now = Event::Window(iced::window::Event::RedrawRequested(crate::motion::now()));
+            let _ = ui.simulate([now]);
+        }
+        let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+            mouse::Button::Left,
+        ))]);
+        for _ in 0..30 {
+            crate::motion::advance(std::time::Duration::from_millis(16));
+            let now = Event::Window(iced::window::Event::RedrawRequested(crate::motion::now()));
+            let _ = ui.simulate([now]);
+        }
+        let seen = scrolls_of(ui);
+        assert!(seen[1] % 80.0 > 1.0, "{seen:?}");
+        assert!(seen.len() > 5, "{seen:?}");
+        assert!(seen.last().unwrap() % 80.0 < 0.01, "{seen:?}");
+        crate::motion::freeze(None);
+    }
+
+    /// The card a view stands at stays when the cards become higher, and when the application sends the
+    /// view to a place between two it stops at the nearest.
+    #[test]
+    fn the_thing_a_view_stands_at_stays() {
+        use iced_test::core::clipboard;
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+        let mut renderer = look::renderer("tiny-skia").expect("tiny-skia");
+        let room = Size::new(120.0, 100.0);
+        let mut cache = Cache::default();
+        let mut seen = |high: f32, to: Option<f32>| {
+            let view = cards(high, |bar| bar.snap(Snap::Start));
+            let mut ui =
+                UserInterface::build(view, room, std::mem::take(&mut cache), &mut renderer);
+            if let Some(y) = to {
+                let to = iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                };
+                let mut go = iced::advanced::widget::operation::scrollable::scroll_to::<()>(
+                    "cards".into(),
+                    to,
+                );
+                ui.operate(&renderer, &mut go);
+            }
+            let now = Event::Window(iced::window::Event::RedrawRequested(crate::motion::now()));
+            let mut said = Vec::new();
+            let _ = ui.update(
+                &[now],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut said,
+            );
+            cache = ui.into_cache();
+            said.last().cloned()
+        };
+        assert_eq!(seen(80.0, Some(150.0)), Some(Msg::Scroll(160.0)));
+        assert_eq!(seen(120.0, None), Some(Msg::Scroll(240.0)));
+        assert_eq!(seen(80.0, None), Some(Msg::Scroll(160.0)));
     }
 
     /// The thumb taken while the list glides: the list is in the hand and does not go on by itself.

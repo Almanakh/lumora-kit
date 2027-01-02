@@ -1,10 +1,10 @@
 //! Tests of an application built on the kit, without a window (feature `testing`): the frame of a
 //! view ([`program`], [`pixels`]), the look to draw it in ([`Choice`], [`update`]), frozen clocks
 //! ([`freeze`], [`advance`]), a mouse ([`touch`]), the parts found by their meaning ([`find`],
-//! [`parts`]) and frames compared with reference pictures ([`golden`]). They draw on the kit's neutral
-//! samples (dark and light) with the font iced ships when its `fira-sans` feature is on and the bold
+//! [`parts`]) and frames compared with reference pictures ([`golden`]). They draw in the kit's
+//! [ready themes](crate::themes) with the font iced ships when its `fira-sans` feature is on and the bold
 //! weight of it that this module brings, so a frame is the same on every machine; the choice of look
-//! mirrors what an application does: a sample, options, `scheme::set`. This module is stable inside
+//! mirrors what an application does: a theme, options, `scheme::set`. This module is stable inside
 //! 0.1.x; the other hooks that the feature turns on are hidden from the docs and carry no promise.
 
 #![allow(
@@ -39,7 +39,7 @@ pub use crate::motion::{advance, freeze, freeze_now};
 pub use crate::scheme::{DEFAULT_GLOW, DEFAULT_RECEDE, Look, with};
 
 /// The font of the tests: the one iced embeds with its `fira-sans` feature. Its bold weight is loaded
-/// with the first [`Theme::palette`].
+/// with the first [`palette`].
 #[allow(
     clippy::disallowed_methods,
     reason = "the tests name the one font they draw with"
@@ -49,56 +49,37 @@ pub const FONT: Font = Font::with_name("Fira Sans");
 #[cfg(test)]
 pub(crate) use catalog::demo;
 
-/// The kit's samples.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Theme {
-    /// The dark sample.
-    Dark,
-    /// The light sample.
-    Light,
-}
+pub use crate::themes::Theme;
 
-impl Theme {
-    /// Both samples.
-    pub const EVERY: [Theme; 2] = [Theme::Dark, Theme::Light];
+/// The two samples the other themes are counted from: reference frames of a part are drawn in these.
+pub const SAMPLES: [Theme; 2] = [Theme::Dark, Theme::Light];
 
-    /// The sample with the test font in every role. In the kit's own tests it also has the colours
-    /// of the catalog as variables of the application; elsewhere it has none.
-    pub fn palette(self) -> Palette {
-        fonts::load();
-        let base = match self {
-            Theme::Dark => Palette::dark(),
-            Theme::Light => Palette::light(),
-        };
-        Palette {
-            fonts: Fonts::every(FONT),
-            app: match self {
-                #[cfg(test)]
-                Theme::Dark => catalog::demo_colors(catalog::DEMO_DARK),
-                #[cfg(test)]
-                Theme::Light => catalog::demo_colors(catalog::DEMO_LIGHT),
-                #[cfg(not(test))]
-                _ => crate::scheme::AppColors::EMPTY,
-            },
-            ..base
-        }
-    }
-
-    /// `dark` or `light`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Theme::Dark => "dark",
-            Theme::Light => "light",
-        }
+/// The palette of `theme` with the test font in every role. In the kit's own tests it also has the colours
+/// of the catalog as variables of the application; elsewhere it has none.
+pub fn palette(theme: Theme) -> Palette {
+    fonts::load();
+    let base = theme.palette();
+    #[cfg(test)]
+    let app = catalog::demo_colors(if scheme::is_light(&base.tokens) {
+        catalog::DEMO_LIGHT
+    } else {
+        catalog::DEMO_DARK
+    });
+    #[cfg(not(test))]
+    let app = scheme::AppColors::EMPTY;
+    Palette {
+        fonts: Fonts::every(FONT),
+        app,
+        ..base
     }
 }
 
-/// What a test chooses: a sample and the options, as an application's settings would.
+/// What a test chooses: a theme and the options, as an application's settings would.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Choice {
-    /// The sample.
+    /// The theme.
     pub theme: Theme,
-    /// The accent of the look; `None` is the sample's own.
+    /// The accent of the look; `None` is the theme's own.
     pub accent: Option<Rgb>,
     /// Glow, in percent.
     pub glow: u16,
@@ -163,7 +144,7 @@ thread_local! {
 
 /// The look of `choice`.
 pub fn build(choice: Choice) -> Look {
-    Look::build(choice.theme.palette(), choice.options())
+    Look::build(palette(choice.theme), choice.options())
 }
 
 /// The choice of this thread.
@@ -195,10 +176,10 @@ pub fn rebuild() {
     scheme::reset(build(chosen()));
 }
 
-/// Every sample with its name, for tests that go through all of them.
+/// Every theme with its name, for tests that go through all of them.
 #[doc(hidden)] // Lumora's tests; no semver promise.
 pub fn themes() -> Vec<(&'static str, Choice)> {
-    Theme::EVERY
+    Theme::ALL
         .iter()
         .map(|&theme| {
             (

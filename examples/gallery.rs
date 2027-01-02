@@ -12,6 +12,8 @@
 //! cargo run --example gallery -- --shot c.png contrast          # the form, and with more contrast asked for
 //! cargo run --example gallery -- --shot f.png files             # and of the window with files
 //! cargo run --example gallery -- --shot w.png page              # the page at three widths
+//! cargo run --example gallery -- --shot t.png themes            # a window in every ready theme
+//! cargo run --example gallery -- --shot r.png reading           # the page to be read, at two widths
 //! ```
 //!
 //! The list on the left and the sheets come from the same catalog the kit's own tests draw their
@@ -62,6 +64,14 @@ mod files;
 #[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
 #[path = "page.rs"]
 mod page;
+
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "themes.rs"]
+mod home;
+
+#[allow(dead_code, reason = "it is an example of its own; here it is drawn")]
+#[path = "reading.rs"]
+mod reading;
 
 /// The page of variants and sizes; the other pages are the parts of the catalog.
 const VARIANTS: usize = 0;
@@ -497,7 +507,7 @@ fn shot_contrast(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 fn shot_effects(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     apply(Theme::Dark, scheme::DEFAULT_GLOW);
     let page = effects::Page::new();
-    write(path, &[draw(page.view(), Size::new(656.0, 560.0), None)?])
+    write(path, &[draw(page.view(), Size::new(656.0, 680.0), None)?])
 }
 
 /// The example `event` on Dark and on Light side by side.
@@ -526,6 +536,45 @@ fn shot_files(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         frames.push(draw(files.view(), size, None)?);
     }
     write(path, &frames)
+}
+
+/// The example `reading` at two widths: in a light theme, and in a dark one with the keyboard on its note.
+fn shot_reading(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use lumora_kit::themes::Theme as Ready;
+    let page = reading::Page::default();
+    let mut frames = Vec::new();
+    for (theme, share, tabs) in [(Ready::Paper, 1.0, 0), (Ready::Harbor, 0.8, 1)] {
+        scheme::set(Look::build(theme.palette(), Options::default()));
+        let size = Size::new(reading::WINDOW.width * share, 640.0);
+        frames.push(draw_after(page.view(), size, None, tabs)?);
+    }
+    write(path, &frames)
+}
+
+/// The example `themes` in every ready theme, three in a line, or in the one called `only`.
+fn shot_themes(path: &str, only: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    use lumora_kit::themes::Theme as Ready;
+    lumora_kit::cast::inline(true);
+    let asked = |theme: &Ready| {
+        let name = theme.name();
+        only.as_ref()
+            .is_none_or(|only| only.eq_ignore_ascii_case(name))
+    };
+    let mut lines = Vec::new();
+    for line in Ready::ALL
+        .into_iter()
+        .filter(asked)
+        .collect::<Vec<_>>()
+        .chunks(3)
+    {
+        let mut frames = Vec::new();
+        for theme in line {
+            let home = home::Home::new(*theme);
+            frames.push(draw(home.view(), home::WINDOW, None)?);
+        }
+        lines.push(beside(&frames)?);
+    }
+    save(path, &under(&lines)?)
 }
 
 /// The example `page` in windows of three widths.
@@ -634,22 +683,48 @@ fn draw_after<M>(
     Ok(Frame { size, rgba })
 }
 
-/// Writes frames of one height side by side as one PNG.
-fn write(path: &str, frames: &[Frame]) -> Result<(), Box<dyn std::error::Error>> {
+/// Frames of one height side by side.
+fn beside(frames: &[Frame]) -> Result<Frame, Box<dyn std::error::Error>> {
     let height = frames.first().ok_or("nothing to write")?.size.height;
     let width = frames.iter().map(|frame| frame.size.width).sum();
-    let mut pixels = Vec::new();
+    let mut rgba = Vec::new();
     for y in 0..height as usize {
         for frame in frames {
             let line = frame.size.width as usize * 4;
-            pixels.extend_from_slice(&frame.rgba[y * line..(y + 1) * line]);
+            rgba.extend_from_slice(&frame.rgba[y * line..(y + 1) * line]);
         }
     }
+    let size = Size::new(width, height);
+    Ok(Frame { size, rgba })
+}
+
+/// Frames one under another; a narrower one leaves the rest of its line clear.
+fn under(frames: &[Frame]) -> Result<Frame, Box<dyn std::error::Error>> {
+    let width = frames.iter().map(|frame| frame.size.width).max();
+    let width = width.ok_or("nothing to write")?;
+    let mut rgba = Vec::new();
+    for frame in frames {
+        for line in frame.rgba.chunks(frame.size.width as usize * 4) {
+            rgba.extend_from_slice(line);
+            rgba.resize(rgba.len() + (width - frame.size.width) as usize * 4, 0);
+        }
+    }
+    let height = frames.iter().map(|frame| frame.size.height).sum();
+    let size = Size::new(width, height);
+    Ok(Frame { size, rgba })
+}
+
+/// Writes frames of one height side by side as one PNG.
+fn write(path: &str, frames: &[Frame]) -> Result<(), Box<dyn std::error::Error>> {
+    save(path, &beside(frames)?)
+}
+
+fn save(path: &str, frame: &Frame) -> Result<(), Box<dyn std::error::Error>> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, width, height);
+    let mut encoder = png::Encoder::new(file, frame.size.width, frame.size.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(&pixels)?;
+    encoder.write_header()?.write_image_data(&frame.rgba)?;
     Ok(())
 }
 
@@ -675,6 +750,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if page.as_deref() == Some("files") {
             return shot_files(&path);
+        }
+        if page.as_deref() == Some("reading") {
+            return shot_reading(&path);
+        }
+        if page.as_deref() == Some("themes") {
+            return shot_themes(&path, args.next());
         }
         #[cfg(feature = "flex")]
         if page.as_deref() == Some("page") {

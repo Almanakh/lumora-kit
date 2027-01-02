@@ -335,7 +335,8 @@ impl<T: ToString + Clone, M> MultiSelect<'_, T, M> {
         let size = standard::text(scale::TEXT_SM);
         let kind = FontKind::Regular;
         let measured = |words: &str| {
-            (measure::measured(words, measure::Face { size, kind }) + measure::MEASURE_SLACK).ceil()
+            (measure::measured(words, measure::Face::new(size, kind)) + measure::MEASURE_SLACK)
+                .ceil()
         };
         let content = if self.width == Length::Shrink {
             (self.options.iter())

@@ -255,7 +255,7 @@ fn mark<'a, M: 'a>(number: usize, stand: Stand, wrong: bool) -> Element<'a, M> {
 
 /// The way from one step to the next, as the bar of a [`progress`](super::progress): walked or not yet.
 fn way<'a, M: 'a>(done: bool, width: Length, height: Length) -> Element<'a, M> {
-    let ink = look::with(|look| if done { look.bar.rest } else { look.bar.track });
+    let ink = look::with(|look| if done { look.done() } else { look.bar.track });
     container(space().width(width).height(height))
         .style(move |_| container::Style {
             background: Some(Background::Color(ink)),

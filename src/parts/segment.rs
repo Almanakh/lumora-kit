@@ -6,13 +6,14 @@
 //! [`tabs`] are the same items over a list whose place they change. They keep to the room of a
 //! narrow panel: what does not fit goes in steps, the words last.
 
-use iced::Element;
+use iced::widget::container;
+use iced::{Element, Length};
 
 use crate::icon::Icon;
 use crate::measure::{Face, FontKind, measured};
 use crate::parts::word::{TailLook, Word, width_in_tray, word};
 use crate::parts::{key, tray};
-use crate::standard::{TRAY, live, scale};
+use crate::standard::{self, TRAY, live, scale};
 
 /// One segment item: the word, whether it is chosen, the press (`None` means no action).
 #[non_exhaustive]
@@ -137,6 +138,7 @@ pub struct Tabs<M> {
     choices: Vec<Choice<M>>,
     room: f32,
     quiet: bool,
+    wide: bool,
 }
 
 /// Tabs from the items `choices` in a row `room` wide. When they do not fit, first the count of the
@@ -149,6 +151,7 @@ pub fn tabs<M>(choices: impl IntoIterator<Item = Choice<M>>, room: f32) -> Tabs<
         choices: choices.into_iter().collect(),
         room,
         quiet: false,
+        wide: false,
     }
 }
 
@@ -180,6 +183,13 @@ impl<M> Tabs<M> {
         self
     }
 
+    /// All of them together are as wide as the room, and each has the same share of it. They give way in the
+    /// same steps, as soon as one of them does not fit its share.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
     fn step(&self) -> Step {
         [Step::Counts, Step::CountsOfOthers, Step::Marks]
             .into_iter()
@@ -196,30 +206,65 @@ impl<M> Tabs<M> {
     fn width(&self, step: Step) -> f32 {
         let size = crate::standard::text(scale::TEXT_SM);
         let number = |words: &str| {
-            let face = Face {
-                size,
-                kind: FontKind::Mono,
-            };
+            let face = Face::new(size, FontKind::Mono);
             measured(words, face).ceil()
         };
-        let items: f32 = (self.choices.iter())
-            .map(|choice| {
-                let tail = match step.tail(choice) {
-                    Some(Tail::Count(count)) => number(&count.to_string()) + scale::SPACE_1_5,
-                    Some(Tail::Mark) => number(MARK) + (size * 0.3).ceil(),
-                    None => 0.0,
-                };
-                width_in_tray(&choice.words, false) + tail
-            })
-            .sum();
-        let gaps = self.choices.len().saturating_sub(1) as f32 * TRAY.live().gap;
-        items + gaps + 2.0 * live::tray_pad()
+        let items = (self.choices.iter()).map(|choice| {
+            let tail = match step.tail(choice) {
+                Some(Tail::Count(count)) => number(&count.to_string()) + scale::SPACE_1_5,
+                Some(Tail::Mark) => number(MARK) + (size * 0.3).ceil(),
+                None => 0.0,
+            };
+            width_in_tray(&choice.words, false) + tail
+        });
+        let items = if self.wide {
+            items.fold(0.0, f32::max) * self.choices.len() as f32
+        } else {
+            items.sum()
+        };
+        items + self.around()
     }
+
+    /// The room of the tray that is no item's: between them and at its edges.
+    fn around(&self) -> f32 {
+        let gaps = self.choices.len().saturating_sub(1) as f32 * TRAY.live().gap;
+        gaps + 2.0 * live::tray_pad()
+    }
+}
+
+/// `room` in `count` shares that end on whole pixels: none is wider than another by more than one.
+fn shares(room: f32, count: usize) -> impl Iterator<Item = f32> {
+    let edge = move |at: usize| standard::snap(room * at as f32 / count.max(1) as f32);
+    (0..count).map(move |at| edge(at + 1) - edge(at))
 }
 
 impl<'a, M: Clone + 'a> From<Tabs<M>> for Element<'a, M> {
     fn from(part: Tabs<M>) -> Self {
         let (step, quiet) = (part.step(), part.quiet);
+        if part.wide {
+            let shares = shares(part.room - part.around(), part.choices.len());
+            return tray::keys(part.choices.into_iter().zip(shares).map(|(choice, share)| {
+                let tail = step.tail(&choice);
+                let item = match choice.icon {
+                    Some(icon) if step == Step::Icons => {
+                        let name = choice.words.clone();
+                        item(
+                            Choice {
+                                words: String::new(),
+                                ..choice
+                            },
+                            tail,
+                        )
+                        .name(name)
+                        .glyph(icon)
+                    }
+                    _ => item(choice, tail),
+                };
+                container(item.quiet(quiet).width(Length::Fill))
+                    .width(share)
+                    .into()
+            }));
+        }
         tray::keys(part.choices.into_iter().map(|choice| {
             let tail = step.tail(&choice);
             match choice.icon {
@@ -303,6 +348,61 @@ mod tests {
             }
         }
         assert_eq!(seen, steps);
+    }
+
+    /// Wide tabs fill their room with equal shares; each gives its whole share to the press, and gives way to
+    /// its count, its mark and its icon where the longest of them does not fit.
+    #[test]
+    fn wide_tabs_share_the_room() {
+        use crate::testing::touch::{press, release, run};
+        use iced::Point;
+        let view = |room: f32| -> Element<'static, usize> {
+            let choices = [("Samples", 24), ("Effects", 8), ("All", 3)];
+            let choices = choices.into_iter().enumerate().map(|(at, (words, count))| {
+                Choice::new(words, at == 0, Some(at))
+                    .icon(Icon::SEARCH)
+                    .count(count)
+            });
+            tabs(choices, room).wide().into()
+        };
+        let pad = live::tray_pad();
+        for room in [400.0, 301.0, 160.0, 90.0] {
+            let share = (room - 2.0 * pad) / 3.0;
+            for (at, x) in [
+                (0, pad + 1.0),
+                (0, share - 2.0),
+                (1, share + 5.0),
+                (1, 2.0 * share - 4.0),
+                (2, 2.0 * share + 5.0),
+                (2, room - pad - 1.5),
+            ] {
+                let at_x = Point::new(x, 12.0);
+                let told = run(
+                    view(room),
+                    Size::new(500.0, 40.0),
+                    &[press(at_x), release(at_x)],
+                );
+                assert_eq!(told, [at], "at {x} of {room}");
+            }
+        }
+        let said = |room| -> Vec<String> {
+            let texts = crate::testing::texts(view(room), Size::new(500.0, 40.0));
+            texts
+                .into_iter()
+                .map(|(text, _)| text)
+                .filter(|text| !text.is_empty())
+                .collect()
+        };
+        assert_eq!(said(400.0), ["Samples", "24", "Effects", "8", "All", "3"]);
+        assert_eq!(said(90.0), [MARK, MARK]);
+        // The words stand in the middle of their shares.
+        let texts = crate::testing::texts(view(400.0), Size::new(500.0, 40.0));
+        let (first, last) = (texts[4].1, texts[5].1);
+        let middle = (first.x + last.x + last.width) / 2.0;
+        assert!(
+            (middle - (400.0 - pad - (400.0 - 2.0 * pad) / 6.0)).abs() < 2.0,
+            "{middle}"
+        );
     }
 
     fn shot(chosen: usize) -> Vec<u8> {

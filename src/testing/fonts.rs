@@ -104,13 +104,13 @@ pub(crate) fn measured_in(font: Font) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{FONT, Theme};
+    use crate::testing::{FONT, Theme, palette};
 
     /// Both weights of the font of the tests are there as soon as a sample names it, and nothing else
     /// passes for them.
     #[test]
     fn the_strong_words_of_a_sample_have_their_own_font() {
-        let fonts = Theme::Dark.palette().fonts;
+        let fonts = palette(Theme::Dark).fonts;
         for font in [
             fonts.body,
             fonts.body_strong,

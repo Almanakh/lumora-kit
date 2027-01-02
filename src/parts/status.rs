@@ -57,10 +57,10 @@ pub fn fit_end(words: &str, room: f32) -> String {
     crate::text::fitted(
         words,
         room,
-        crate::measure::Face {
-            size: crate::standard::text(crate::standard::scale::TEXT_SM),
-            kind: crate::measure::FontKind::Regular,
-        },
+        crate::measure::Face::new(
+            crate::standard::text(crate::standard::scale::TEXT_SM),
+            crate::measure::FontKind::Regular,
+        ),
     )
 }
 

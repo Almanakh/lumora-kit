@@ -24,12 +24,14 @@ pub mod app;
 pub mod place;
 pub mod prefers;
 pub mod scope;
+pub mod seed;
 pub(crate) mod worn;
 
 pub use app::{AppColors, AppToken, Ground, Ink};
 pub use place::{Dress, Place, Places, SQUARE, lying, on, on_with};
 pub use prefers::{ColorScheme, Contrast, Prefers, color_scheme_changes};
 pub use scope::{Scope, Vars, scope, scope_with};
+pub use seed::Seed;
 
 use self::worn::Worn;
 use super::cast::Cast;
@@ -79,6 +81,9 @@ pub struct Palette {
     /// The ground of empty room in a work area, when the theme sets its own; `None` takes it from
     /// the workspace and the panel ([`Look::empty`]).
     pub empty: Option<Color>,
+    /// The fill of what is on and of what is done, a switch, a bar of progress, when the theme gives them
+    /// a colour; `None` — the tone of quiet words.
+    pub filled: Option<Color>,
     /// The material of the panels as one sheet of the window ([`crate::cast`]); `None` — panels are
     /// filled with their colour.
     pub cast: Option<Cast>,
@@ -114,6 +119,7 @@ impl Palette {
             hues: None,
             series_chroma: 1.0,
             empty: None,
+            filled: None,
             cast: None,
             sheer: None,
             places: None,
@@ -136,6 +142,7 @@ impl Palette {
             hues: None,
             series_chroma: 1.0,
             empty: None,
+            filled: None,
             cast: None,
             sheer: None,
             places: None,
@@ -503,6 +510,17 @@ impl Look {
         look
     }
 
+    /// The colour the theme gives to what is on and done ([`Palette::filled`]), seen on the panels.
+    pub(crate) fn filled(&self) -> Option<Color> {
+        let filled = self.palette.filled?;
+        Some(accent::graphic(filled, self.colors.panel))
+    }
+
+    /// The part of a bar that is done: [`Look::filled`], else the tone of the thumb of a scroll bar.
+    pub(crate) fn done(&self) -> Color {
+        self.filled().unwrap_or(self.bar.rest)
+    }
+
     /// The cast panels are cut from now; `None` — they are flat.
     pub fn sheet(&self) -> Option<Cast> {
         self.palette.cast.filter(|_| self.choice.sheets)
@@ -647,7 +665,7 @@ fn first() -> Look {
     // machine, and so would be the widths.
     #[cfg(test)]
     let palette = Palette {
-        fonts: crate::testing::Theme::Dark.palette().fonts,
+        fonts: crate::testing::palette(crate::testing::Theme::Dark).fonts,
         ..Palette::dark()
     };
     #[cfg(not(test))]

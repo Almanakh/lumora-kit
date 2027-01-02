@@ -18,13 +18,42 @@ pub struct Face {
     pub size: f32,
     /// Typeface of the line.
     pub kind: FontKind,
+    /// Room between its letters, in shares of the size (`letter-spacing`, em).
+    pub tracking: f32,
 }
 
 impl Face {
     /// The typeface `kind` at `size`.
     pub const fn new(size: f32, kind: FontKind) -> Self {
-        Self { size, kind }
+        Self {
+            size,
+            kind,
+            tracking: 0.0,
+        }
     }
+
+    /// With so much room between its letters, in shares of the size; less than nothing brings them
+    /// together.
+    #[must_use]
+    pub const fn tracking(self, em: f32) -> Self {
+        Self {
+            tracking: em,
+            ..self
+        }
+    }
+
+    /// The font of this line in the look in force, with the room between its letters.
+    pub fn font(self) -> iced::Font {
+        tracked(self.kind.font(), self.tracking)
+    }
+}
+
+/// `font` with `em` more room between its letters than it has in the look.
+pub(crate) fn tracked(font: iced::Font, em: f32) -> iced::Font {
+    if em == 0.0 {
+        return font;
+    }
+    font.letter_spacing(font.letter_spacing.get() + em)
 }
 
 /// Typeface of a line.
@@ -77,7 +106,7 @@ thread_local! {
 /// fits one font alone.
 pub(crate) fn baseline(face: Face) -> f32 {
     use iced::advanced::text::{self as core_text, Paragraph as _};
-    let font = face.kind.font();
+    let font = face.font();
     let laid = || {
         iced::advanced::graphics::text::Paragraph::with_text(core_text::Text {
             content: "0",
@@ -112,7 +141,7 @@ pub(crate) fn forget() {
 /// Real width of `line` in `face` — from the text layout, with the window's own font (a per-letter
 /// estimate took the worst case and cut names that fit).
 pub fn measured(line: &str, face: Face) -> f32 {
-    let font = face.kind.font();
+    let font = face.font();
     let face_key = (face.size.to_bits(), font);
     let known = WIDTHS.with(|widths| {
         widths
@@ -178,10 +207,7 @@ mod tests {
     /// A look with other fonts under the same kind measures anew: the memory is keyed by the font.
     #[test]
     fn a_new_font_is_not_measured_from_the_memory_of_the_old_one() {
-        let face = Face {
-            size: 14.0,
-            kind: FontKind::Regular,
-        };
+        let face = Face::new(14.0, FontKind::Regular);
         let line = "iiiiiiiiiiWWWWWWWWWW";
         let look = |font| {
             let palette = Palette {
@@ -190,7 +216,7 @@ mod tests {
             };
             Look::build(palette, Options::default())
         };
-        let ours = crate::testing::Theme::Dark.palette().fonts;
+        let ours = crate::testing::palette(crate::testing::Theme::Dark).fonts;
         scheme::set(look(ours.body));
         let first = measured(line, face);
         scheme::set(look(ours.body_strong));

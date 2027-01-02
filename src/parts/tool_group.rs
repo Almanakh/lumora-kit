@@ -29,10 +29,10 @@ pub(crate) const CAPTION: f32 = crate::standard::scale::TEXT_XS;
 
 /// Caption font, for measuring width.
 fn caption_face() -> crate::measure::Face {
-    crate::measure::Face {
-        size: crate::standard::text(CAPTION),
-        kind: crate::measure::FontKind::Bold,
-    }
+    crate::measure::Face::new(
+        crate::standard::text(CAPTION),
+        crate::measure::FontKind::Bold,
+    )
 }
 
 /// Width of the caption `caption` with the gap to the tray.

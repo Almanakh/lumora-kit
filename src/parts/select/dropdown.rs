@@ -157,13 +157,8 @@ impl<'a, M: Clone + 'a> From<Dropdown<'a, M>> for Element<'a, M> {
         let content = if words.is_empty() && part.glyph.is_some() {
             word::ICON
         } else {
-            (measure::measured(
-                &words,
-                measure::Face {
-                    size: text_size,
-                    kind: FontKind::Regular,
-                },
-            ) + measure::MEASURE_SLACK)
+            (measure::measured(&words, measure::Face::new(text_size, FontKind::Regular))
+                + measure::MEASURE_SLACK)
                 .ceil()
                 + word::icon_room(part.glyph.is_some())
         };

@@ -7,9 +7,9 @@
 //! let between = blend::mix(Space::Oklch(Hue::Shorter), accent, white, 0.3);
 //! ```
 //!
-//! The renderers of iced put one thing over another and know no other way, so a mode works where both
-//! sides are known: two colours ([`Mode::color`]) or two pictures ([`Mode::picture`]). What is under a
-//! part of a living window is not known to anyone, and there is no part that pretends to it.
+//! A part of the window is laid over what happens to be under it with the word `blend` of a
+//! [`frame`](crate::parts::frame::frame) and of a box of `flex`. Here both sides are known: two colours
+//! ([`Mode::color`]) or two pictures ([`Mode::picture`]), and the result is a colour or a picture again.
 
 use iced::Color;
 
@@ -57,6 +57,30 @@ pub enum Mode {
     Luminosity,
     /// Both added together, as light.
     PlusLighter,
+}
+
+impl From<Mode> for iced::Blend {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Normal => Self::Normal,
+            Mode::Multiply => Self::Multiply,
+            Mode::Screen => Self::Screen,
+            Mode::Overlay => Self::Overlay,
+            Mode::Darken => Self::Darken,
+            Mode::Lighten => Self::Lighten,
+            Mode::ColorDodge => Self::ColorDodge,
+            Mode::ColorBurn => Self::ColorBurn,
+            Mode::HardLight => Self::HardLight,
+            Mode::SoftLight => Self::SoftLight,
+            Mode::Difference => Self::Difference,
+            Mode::Exclusion => Self::Exclusion,
+            Mode::Hue => Self::Hue,
+            Mode::Saturation => Self::Saturation,
+            Mode::Color => Self::Color,
+            Mode::Luminosity => Self::Luminosity,
+            Mode::PlusLighter => Self::PlusLighter,
+        }
+    }
 }
 
 impl Mode {

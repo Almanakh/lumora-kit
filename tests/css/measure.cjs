@@ -20,6 +20,12 @@ const base = `
   @font-face { font-family: Kit; src: url(data:font/ttf;base64,${font}); }
   body { margin: 0; font: 14px/20px Kit; text-rendering: geometricPrecision; }
   div { box-sizing: border-box; }
+  .row { display: flex; }
+  .row > span { flex: 1 1 auto; min-width: 0; }
+  .row::after { content: ""; flex: none; width: 20px; height: 24px; }
+  .grow { flex: 1 1 0%; }
+  .across { align-self: stretch; }
+  .wide { justify-self: stretch; }
 `;
 
 (async () => {
@@ -33,6 +39,12 @@ const base = `
     for (const [, name, boxes] of pages) {
       await page.setContent(`<!doctype html><style>${base}</style>${boxes}`);
       await page.evaluate(async () => {
+        // The words of a row take what the stone at its end leaves, be it less than their longest one.
+        for (const row of document.querySelectorAll(".row")) {
+          const words = document.createElement("span");
+          words.append(...row.childNodes);
+          row.append(words);
+        }
         // Every `data-<width>` becomes a real rule of that width.
         const sheet = document.createElement("style");
         const all = [...document.querySelectorAll("div")];

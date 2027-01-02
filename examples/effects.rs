@@ -1,5 +1,5 @@
 //! What a style sheet draws and moves without a picture file: gradients, filters, blend modes, colour
-//! mixes and keyframes. The picture on it is made of three gradients.
+//! mixes, cuts, masks and keyframes. The picture on it is made of three gradients.
 //!
 //! ```text
 //! cargo run --example effects
@@ -10,15 +10,17 @@
     reason = "a drawing has colours of its own, as an application would"
 )]
 
-use iced::widget::{Row, column, container, image, space};
+use iced::widget::{Row, column, container, image, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Size, Vector};
 use lumora_kit::blend::{self, Hue, Mode, Space};
 use lumora_kit::filter::{Filter, Picture};
 use lumora_kit::gradient::{Gradient, Reach, Toward, conic, linear, radial, stop};
 use lumora_kit::keyframes::{Direction, Ease, Jump, Repeat, keyframes, play};
+use lumora_kit::parts::frame::frame;
+use lumora_kit::parts::mask::{Shape, clip_path, fade, mask};
 use lumora_kit::parts::prose;
 use lumora_kit::scheme::{self, Look, Options, Palette};
-use lumora_kit::standard::scale;
+use lumora_kit::standard::{ShadowColor, ShadowLayer, scale};
 use lumora_kit::{motion, theme};
 
 const SKY: Color = Color::from_rgb8(0x1d, 0x4e, 0xd8);
@@ -118,6 +120,7 @@ impl Page {
                 "Blend modes",
                 (self.blended.iter()).map(|(name, made)| tile(name, shown(made)))
             ),
+            line("Cuts, masks and blending", self.cut()),
             line("Keyframes", moving()),
         ];
         container(page.spacing(scale::SPACE_5))
@@ -125,6 +128,54 @@ impl Page {
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
+    }
+}
+
+impl Page {
+    /// Living parts: each could hold a button or a film as well, and is made anew in every frame.
+    fn cut(&self) -> [Element<'_, ()>; 5] {
+        let picture = || shown(&self.filtered[0].1);
+        let star: Vec<(f32, f32)> = (0..10)
+            .map(|at| {
+                let reach = if at % 2 == 0 { 0.5 } else { 0.22 };
+                let (sin, cos) = (f32::from(at as u8) * std::f32::consts::PI / 5.0).sin_cos();
+                (
+                    0.5 + reach * sin * TILE.height / TILE.width,
+                    0.5 - reach * cos,
+                )
+            })
+            .collect();
+        let shade = [ShadowLayer::new(2.0, 4.0, 8.0, ShadowColor::Black(0.8))];
+        let word = || {
+            let letters = text("iced")
+                .size(40)
+                .font(theme::font_bold())
+                .color(Color::WHITE);
+            container(letters).center(Length::Fill)
+        };
+        let film =
+            container(space().width(TILE.width).height(TILE.height / 2.0)).style(|_| LIGHT.into());
+        [
+            tile(
+                "clip-path",
+                frame(clip_path(picture(), Shape::polygon(star)))
+                    .drop_shadow(&shade)
+                    .into(),
+            ),
+            tile(
+                "fading edges",
+                fade(picture()).left(40.0).right(40.0).into(),
+            ),
+            tile("mask", mask(picture(), word())),
+            tile(
+                "difference",
+                stack![picture(), frame(word()).blend(Mode::Difference)].into(),
+            ),
+            tile(
+                "saturation",
+                stack![picture(), frame(film).blend(Mode::Saturation)].into(),
+            ),
+        ]
     }
 }
 
@@ -248,7 +299,7 @@ fn main() -> iced::Result {
     iced::application(Page::new, Page::update, Page::view)
         .title("Effects")
         .style(theme::window)
-        .window_size((656.0, 560.0))
+        .window_size((656.0, 680.0))
         .antialiasing(true)
         .run()
 }

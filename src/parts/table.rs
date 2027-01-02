@@ -97,18 +97,12 @@ impl<'a> Column<'a> {
             empty = false;
             widest.max(measure::measured(
                 value.as_ref(),
-                measure::Face {
-                    size: standard::text(VALUE_SIZE),
-                    kind: font,
-                },
+                measure::Face::new(standard::text(VALUE_SIZE), font),
             ))
         });
         let head = measure::measured(
             &title,
-            measure::Face {
-                size: standard::text(HEADER_SIZE),
-                kind: FontKind::Regular,
-            },
+            measure::Face::new(standard::text(HEADER_SIZE), FontKind::Regular),
         );
         // Room for the chevron of the order in every column, sorted or not: the columns do not
         // move when the list is sorted by another one.

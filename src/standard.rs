@@ -237,6 +237,8 @@ pub enum ShadowColor {
     IslandShade,
     /// The light of a lit part (`Materials::on_glow`) at this opacity: `on-glow/90`.
     Glow(f32),
+    /// A colour of your own, the same in every look.
+    Own(iced::Color),
 }
 
 /// Where the shadow tokens are read live (feature `inspect`): the application's live token table, handed

@@ -113,10 +113,7 @@ fn width_at(shown: &str, size: f32) -> f32 {
         .chars()
         .map(|c| if c.is_ascii_digit() { '0' } else { c })
         .collect();
-    let face = Face {
-        size,
-        kind: FontKind::Numbers,
-    };
+    let face = Face::new(size, FontKind::Numbers);
     measured(&shape, face).ceil() + 2.0 * INSET + CARET
 }
 
@@ -142,10 +139,7 @@ fn digits<'a, M: 'a>(pieces: Vec<(String, Ink)>, size: f32) -> Element<'a, M> {
             })
             .wrapping(text::Wrapping::None);
         if is_small {
-            let face = |size| Face {
-                size,
-                kind: FontKind::Numbers,
-            };
+            let face = |size| Face::new(size, FontKind::Numbers);
             let up = over_foot(face(size), face(small));
             container(piece).padding(Padding::ZERO.bottom(up)).into()
         } else {
@@ -199,10 +193,7 @@ pub fn word<'a, M: 'a>(said: &str, chars: usize) -> Element<'a, M> {
 /// A unit after a field ("Hz"): small, `t3`, on the baseline of the value.
 pub fn unit<'a, M: 'a>(name: &'static str) -> Element<'a, M> {
     let m = look::with(|look| look.materials);
-    let face = |size, kind| Face {
-        size: crate::standard::text(size),
-        kind,
-    };
+    let face = |size, kind| Face::new(crate::standard::text(size), kind);
     let up = over_foot(
         face(VALUE_SIZE, FontKind::Numbers),
         face(UNIT_SIZE, FontKind::Bold),

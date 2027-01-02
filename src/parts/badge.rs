@@ -381,7 +381,7 @@ mod tests {
         let mark = size_of(badge("set by the AI").small());
         assert_eq!(mark.height, standard::ROW_BUTTON.height);
         assert!(mark.width > 2.0 * scale::SPACE_1_5, "{mark:?}");
-        for theme in crate::testing::Theme::EVERY {
+        for theme in crate::testing::Theme::ALL {
             crate::testing::update(|choice| {
                 *choice = crate::testing::Choice {
                     theme,
@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn the_words_read_on_the_plate() {
         let mut short = Vec::new();
-        for theme in crate::testing::Theme::EVERY {
+        for theme in crate::testing::Theme::ALL {
             crate::testing::update(|choice| {
                 *choice = crate::testing::Choice {
                     theme,

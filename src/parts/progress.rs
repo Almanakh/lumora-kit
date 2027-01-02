@@ -167,7 +167,7 @@ impl<M> Widget<M, Theme, Renderer> for Progress {
         let bounds = standard::snap_rect(layout.bounds());
         let (track, fill) = look::with(|look| {
             let own = self.tone.colour(look);
-            (look.bar.track, own.unwrap_or(look.bar.rest))
+            (look.bar.track, own.unwrap_or_else(|| look.done()))
         });
         let radius = (bounds.height / 2.0).min(standard::LIST_ROW.live_r());
         let mut bar = |bounds: Rectangle, color| {

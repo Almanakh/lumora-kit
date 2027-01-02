@@ -300,6 +300,13 @@ pub const CATALOG: &[Part] = &[
         specimens: proses,
     },
     Part {
+        name: "columns",
+        // A paragraph and a list in two columns, or three.
+        cell: (360.0, 152.0),
+        ground: Ground::Panel,
+        specimens: columns_of_text,
+    },
+    Part {
         name: "frame",
         // A box with a shadow around it.
         cell: (152.0, 104.0),
@@ -312,6 +319,20 @@ pub const CATALOG: &[Part] = &[
         cell: (152.0, 88.0),
         ground: Ground::Panel,
         specimens: effects,
+    },
+    Part {
+        // A box laid on what is under it in another way than over it.
+        name: "blends",
+        cell: (152.0, 104.0),
+        ground: Ground::Panel,
+        specimens: blends,
+    },
+    Part {
+        // A part of which only a piece is seen.
+        name: "mask",
+        cell: (152.0, 104.0),
+        ground: Ground::Panel,
+        specimens: masks,
     },
     Part {
         name: "glass",
@@ -1797,8 +1818,76 @@ fn file_fields() -> Vec<Specimen> {
     ]
 }
 
+/// Words that leave holes in a narrow line while they are whole.
+const LONG_WORDS: &str = "Passengers travelling independently should remember that refreshments, \
+                          waterproof clothing and binoculars are unavailable aboard.";
+
+/// Where the words of [`LONG_WORDS`] may be broken: what a crate with the rules of a language gives.
+fn syllables(word: &str) -> Vec<usize> {
+    const WORDS: [&str; 10] = [
+        "Pas-sen-gers",
+        "trav-el-ling",
+        "in-de-pen-dently",
+        "re-mem-ber",
+        "re-fresh-ments",
+        "wa-ter-proof",
+        "cloth-ing",
+        "bin-oc-u-lars",
+        "un-avail-able",
+        "aboard",
+    ];
+    let Some(known) = WORDS.iter().find(|known| known.replace('-', "") == word) else {
+        return Vec::new();
+    };
+    (known.match_indices('-').enumerate())
+        .map(|(before, (at, _))| at - before)
+        .collect()
+}
+
+fn columns_of_text() -> Vec<Specimen> {
+    use iced::widget::text::Alignment;
+    use parts::columns::columns;
+    use parts::prose::{Block, Level, heading, list, paragraph};
+    let blocks = || -> Vec<Block<'static, ()>> {
+        vec![
+            heading(Level::Three, "The harbour").into(),
+            "The boat leaves at nine. Be on the pier a quarter of an hour before, with your \
+             ticket and something warm."
+                .into(),
+            list(["A ticket", "A coat and a hat", "Bread for the gulls"]).into(),
+        ]
+    };
+    let close = || {
+        let text = paragraph(LONG_WORDS);
+        [text.hyphens(syllables).align(Alignment::Justified).into()]
+    };
+    vec![
+        captioned(
+            "Columns",
+            "1",
+            "two with a line",
+            columns(blocks()).rule(1.0, theme::edge_color()),
+        ),
+        captioned("Columns", "2", "three", columns(blocks()).count(3)),
+        captioned(
+            "Columns",
+            "3",
+            "by width, justified",
+            columns(close())
+                .width(100.0)
+                .gap(crate::standard::scale::SPACE_3),
+        ),
+        captioned(
+            "Columns",
+            "4",
+            "no room for two",
+            columns(blocks()).width(200.0),
+        ),
+    ]
+}
+
 fn proses() -> Vec<Specimen> {
-    use crate::standard::scale;
+    use crate::standard::{ShadowColor, ShadowLayer, scale};
     use parts::prose::{
         Bullet, Level, Prose, Run, article, caption, code_block, heading, list, numbered,
         paragraph, quote, run,
@@ -1817,7 +1906,7 @@ fn proses() -> Vec<Specimen> {
                 Element::from(heading(Level::Three, "Tickets")),
                 Element::from(heading(Level::Four, "For children")),
             ]
-            .spacing(scale::SPACE_1),
+            .spacing(scale::SPACE_0_5),
         ),
         captioned("Paragraph", "1", "whole", paragraph(TEXT)),
         captioned("Paragraph", "2", "two lines", paragraph(TEXT).lines(2)),
@@ -1826,6 +1915,12 @@ fn proses() -> Vec<Specimen> {
             "3",
             "chosen",
             paragraph(TEXT).lines(3).chosen(4, 62),
+        ),
+        captioned(
+            "Paragraph",
+            "4",
+            "hyphens",
+            paragraph(LONG_WORDS).hyphens(syllables),
         ),
         captioned(
             "Pieces",
@@ -1855,6 +1950,52 @@ fn proses() -> Vec<Specimen> {
             "2",
             "caption",
             caption("The pier from the north, 1931"),
+        ),
+        captioned(
+            "Pieces",
+            "3",
+            "over and under the line",
+            words(vec![
+                "Sea water is H".into(),
+                run("2").sub(),
+                "O and salt, 35 g/kg".into(),
+                run("[1]").sup().link(()),
+                "; the deck is 120 m".into(),
+                run("2").sup(),
+                " and the lines stay as far from each other as they are.".into(),
+            ]),
+        ),
+        captioned(
+            "Letters",
+            "1",
+            "with more room",
+            caption("DEPARTURES TODAY").tracking(0.15),
+        ),
+        captioned(
+            "Letters",
+            "2",
+            "with less",
+            heading(Level::One, "The harbour").tracking(-0.04),
+        ),
+        captioned(
+            "Letters",
+            "3",
+            "with a shadow",
+            heading(Level::One, "The harbour").shadow(&[ShadowLayer::new(
+                0.0,
+                2.0,
+                4.0,
+                ShadowColor::Black(0.9),
+            )]),
+        ),
+        captioned(
+            "Letters",
+            "4",
+            "with a light",
+            heading(Level::One, "The harbour").shadow(&[
+                ShadowLayer::new(0.0, 0.0, 4.0, ShadowColor::Own(theme::series(0))),
+                ShadowLayer::new(0.0, 0.0, 14.0, ShadowColor::Own(theme::series(0))),
+            ]),
         ),
         captioned(
             "Lists",
@@ -2340,6 +2481,139 @@ fn effects() -> Vec<Specimen> {
             "4",
             "one corner",
             (cut().clip()).radius(iced::border::radius(0.0).bottom_right(20.0)),
+        ),
+    ]
+}
+
+/// A film of one colour over stripes of five, in some of the modes.
+fn blends() -> Vec<Specimen> {
+    use crate::blend::Mode;
+    use crate::standard::scale;
+    use iced::widget::stack;
+    use parts::frame::{Framed, frame};
+    let film = || -> Framed<'static, ()> {
+        let all = iced::widget::Space::new().width(72).height(56);
+        frame(all)
+            .background(theme::series(4))
+            .radius(scale::ROUNDED_MD)
+            .margin(scale::SPACE_3)
+    };
+    let over = |film: Framed<'static, ()>| stack![column(stripes()).width(112), film];
+    let of = |mode| over(film().blend(mode));
+    // Inside of a box of its own the film sees nothing under it, and stays the colour it is.
+    let alone = frame(film().blend(Mode::Multiply)).isolate();
+    vec![
+        captioned("Blend", "1", "multiply", of(Mode::Multiply)),
+        captioned("Blend", "2", "screen", of(Mode::Screen)),
+        captioned("Blend", "3", "overlay", of(Mode::Overlay)),
+        captioned("Blend", "4", "difference", of(Mode::Difference)),
+        captioned("Blend", "5", "hue", of(Mode::Hue)),
+        captioned(
+            "Blend",
+            "6",
+            "a little light added",
+            over(film().blend(Mode::PlusLighter).opacity(0.15)),
+        ),
+        captioned(
+            "With",
+            "1",
+            "opacity 0.5",
+            over(film().blend(Mode::Multiply).opacity(0.5)),
+        ),
+        captioned("With", "2", "isolated", over(alone)),
+    ]
+}
+
+/// Stripes of colour seen through a mask, with edges that fade, and cut by shapes.
+fn masks() -> Vec<Specimen> {
+    use crate::standard::{self, scale};
+    use iced::widget::canvas::Path;
+    use parts::frame::frame;
+    use parts::mask::{Shape, clip_path, fade, mask};
+    let picture = || column(stripes()).width(96);
+    let words = || {
+        text("Kit")
+            .size(standard::text(scale::TEXT_XL))
+            .font(theme::font_bold())
+    };
+    let drop = || [(0.5, 0.0), (1.0, 0.6), (0.5, 1.0), (0.0, 0.6)];
+    // The shadow is that of what is left, and not of the box.
+    let shaded = |cut: Element<'static, ()>| frame(cut).drop_shadow(scale::SHADOW_FLOAT);
+    vec![
+        captioned("Mask", "1", "letters", mask(picture(), words())),
+        captioned("Mask", "2", "fades below", fade(picture()).bottom(32.0)),
+        captioned(
+            "Mask",
+            "3",
+            "fades on both sides",
+            fade(picture()).left(24.0).right(24.0),
+        ),
+        captioned(
+            "Mask",
+            "4",
+            "fades all round",
+            fade(picture())
+                .top(20.0)
+                .right(20.0)
+                .bottom(20.0)
+                .left(20.0),
+        ),
+        captioned("Cut", "1", "circle", clip_path(picture(), Shape::circle())),
+        captioned(
+            "Cut",
+            "2",
+            "ellipse",
+            clip_path(picture(), Shape::ellipse()),
+        ),
+        captioned(
+            "Cut",
+            "3",
+            "polygon",
+            clip_path(picture(), Shape::polygon(drop())),
+        ),
+        captioned(
+            "Cut",
+            "4",
+            "inset",
+            clip_path(picture(), Shape::inset(12.0, 8.0)),
+        ),
+        captioned(
+            "Shadow",
+            "1",
+            "circle",
+            shaded(clip_path(picture(), Shape::circle())),
+        ),
+        captioned(
+            "Shadow",
+            "2",
+            "polygon",
+            shaded(clip_path(picture(), Shape::polygon(drop()))),
+        ),
+        captioned("Shadow", "3", "letters", shaded(mask(picture(), words()))),
+        captioned(
+            "Shadow",
+            "4",
+            "a path",
+            shaded(clip_path(
+                picture(),
+                Shape::path(|room| {
+                    let (w, h) = (room.width, room.height);
+                    Path::new(|path| {
+                        path.move_to(iced::Point::new(0.0, h * 0.5));
+                        path.quadratic_curve_to(
+                            iced::Point::new(w * 0.25, -h * 0.25),
+                            iced::Point::new(w * 0.5, h * 0.5),
+                        );
+                        path.quadratic_curve_to(
+                            iced::Point::new(w * 0.75, h * 1.25),
+                            iced::Point::new(w, h * 0.5),
+                        );
+                        path.line_to(iced::Point::new(w, h));
+                        path.line_to(iced::Point::new(0.0, h));
+                        path.close();
+                    })
+                }),
+            )),
         ),
     ]
 }
@@ -6128,20 +6402,20 @@ pub fn sheet(part: &Part) -> Element<'static, ()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
     use crate::testing::golden::{Files, References};
-    use crate::testing::{self, Choice, Theme as ThemeName};
+    use crate::testing::{self, Choice};
 
-    fn golden_dir() -> PathBuf {
+    pub(crate) fn golden_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
     }
 
     /// The reference sheets. What differs is drawn beside the other pictures of the workspace, and for a copy of
     /// the crate on its own among the temporary files.
-    fn references() -> References {
+    pub(crate) fn references() -> References {
         let files = Files {
             read: testing::read_png,
             write: testing::write_png,
@@ -6282,7 +6556,7 @@ mod tests {
         let mut failures = Vec::new();
         // A sample is painted on the spot: a sheet does not depend on when its thread is done.
         crate::cast::inline(true);
-        for theme in ThemeName::EVERY {
+        for theme in testing::SAMPLES {
             testing::update(|choice| {
                 *choice = Choice {
                     theme,

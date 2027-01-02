@@ -6,7 +6,7 @@ rules of a browser.
 
 | In the web | In lumora-kit |
 |---|---|
-| `<button class="btn-primary">` | `word("Save").variant(Variant::Primary).on_press(msg)` |
+| `<button class="btn-primary">` | `word("Save").variant(Variant::Primary).on_press(msg)`; `w-full`, or the whole cell of a grid — `.width(Length::Fill)` |
 | `variant="secondary / ghost / destructive"` | `Variant::Secondary` (default) / `Ghost` / `Danger` |
 | `size="sm / default / lg"` | `.size(Size::Sm / Md / Lg)` (16 / 24 / 32 px) |
 | `disabled` | `.disabled(true)`; a part without an action (`.on_press`, `.on_change`) is disabled too |
@@ -39,12 +39,16 @@ rules of a browser.
 | `new Date()`, `date-fns` | `date::Date` counts for a form: `plus_days`, `plus_months` (31 January and a month is the last day of February), `days_since_1970` and `from_days_since_1970` for a clock or another crate; `Time::MIDNIGHT`, `with_second`, `from_seconds`. Said in words of yours: `WORDS.date(day)`, `month_of_year`, `month_in_numbers` |
 | `<h1>` to `<h4>`, `<p>`, `<figcaption>` | `prose::heading(Level::One, "…")`, `prose::paragraph("…")`, `prose::caption("…")`; one under another with the room a page has between them — `prose::article([…])` |
 | `<strong>`, `<em>`, `<mark>`, `<code>`, `<small>`, `<s>`, `<u>`, `<a>` inside a line | `paragraph(["Save ".into(), run("first").strong(), run("the guide").link(msg)])`; also `.italic()` (load the italic face of your font), `.mark()`, `.code()`, `.small()`, `.struck()`, `.underlined()`, `.dim()`, `.color(…)` |
-| `<sub>`, `<sup>` | iced cannot raise a letter off its line: `run("2").small()`, or the signs of the font, `m²` |
+| `<sub>`, `<sup>` | `run("2").sub()`, `run("[1]").sup().link(msg)`: three quarters of the size, and the lines stay as far from each other as they were |
 | `<ul>`, `<ol start="3">`, `list-style-type` | `prose::list(["One", "Two"]).bullet(Bullet::Circle)`, `prose::numbered([…]).start(3)`; a list in a list — an `article` as the item |
 | `<blockquote>`, `<pre><code>` | `prose::quote("…")`, `prose::code_block("…")` |
 | `line-clamp: 2` | `prose::paragraph("…").lines(2)`; one line of a control — `text::label("…", size)`, which may be cut in the middle or at the start too |
 | `user-select: text` | `prose::paragraph("…").selectable()`: a drag, a double and a triple click, Ctrl C. Each text by itself: a selection does not go on in the next one |
+| `hyphens: auto`, `&shy;` | `prose::paragraph("…").hyphens(\|word\| places)`: the function says where a word may be broken, as the library knows no language; U+00AD in the words works by itself. What is copied has no hyphens of the lines in it |
+| `columns: 220px 3`, `column-count`, `column-width`, `column-gap`, `column-rule` | `columns::columns([…]).width(220.0).count(3)`, `.gap(24.0)`, `.rule(1.0, theme::edge_color())` round the blocks of an `article`. They are balanced; a heading stays with its text, two lines of a paragraph at least stay together (`orphans`, `widows`), everything else is whole (`break-inside: avoid`). What `column-span: all` is for stands above the columns |
 | `text-align`, `line-height`, `font-size` of a text | `.align(Alignment::Center)`, `.leading(1.6)`, `.size(…)` |
+| `letter-spacing: 0.1em` | `.tracking(0.1)` of a `prose` text, of a `run` in it and of a `label`; less than nothing brings the letters together. For the whole window — `Font::letter_spacing` in the `Fonts` of your palette and in the default font of the application |
+| `text-shadow: 0 2px 4px rgb(0 0 0 / 60%), 0 0 12px gold` | `heading(…).shadow(&[ShadowLayer::new(0.0, 2.0, 4.0, ShadowColor::Black(0.6)), ShadowLayer::new(0.0, 0.0, 12.0, ShadowColor::Own(gold))])`; also of a `label`. A layer is a picture of its own in every frame: for a title, not for every row of a list |
 | `<div style="…">`: `margin`, `padding`, `min-width`, `min-height`, `max-height`, `aspect-ratio`, `overflow: hidden` | `frame::frame(content).margin(8.0).padding(12.0).min_width(200.0).min_height(40.0).aspect_ratio(16.0 / 9.0).clip()` |
 | `border: 1px dashed`, `dotted`, `double`; `border-bottom`; `outline`, `outline-offset`; `box-shadow` | `frame(…).border(Line::Dashed, 1.0, theme::edge_color())`, `.side(At::Bottom, 1.0, …)`, `.ring(2.0, theme::accent(), 2.0)`, `.shadow(scale::SHADOW_MD)`; on a canvas — `canvas::ghost`, `canvas::dashed` |
 | `<button popovertarget="…">`, `<div popover>` | `popover(word("Filter").opens(), \|\| filters())`; `.open(self.shown).on_toggle(msg)` when the application holds it; `.side(…).align(…)` for `position-area` |
@@ -65,6 +69,7 @@ rules of a browser.
 | an upright `<input type="range">` the size of a knob | `fader::fader(value, colour)`, moved as a knob; `fader(None, colour)` while the value is not known; in a row — `dial(fader(..), "Attack", "5 ms")` |
 | `text-overflow` that keeps the end | `text::label(name, size).start()`: «…ModDepth», cut by whole words |
 | `display: grid; grid-template-columns: repeat(4, 1fr)` of controls, `grid-column: span 2` | `knobs::knob_grid([Cell::from(dial(..)), Cell::One(check(..)), Cell::Two(select(..).into())])` — small knobs; `knobs::knob_columns([dial(..), ..])` — the main ones, full size, on the same four columns |
+| `<details>` and its `transitionend` | `fold::fold(head, body, open).on_toggle(msg)`, a head of your own — `fold::under(head, body, open)`; `.on_shut(msg)` says that the body has gone |
 | `<details><summary>3 more</summary>` | `more::line("3 more", Way::Down, msg)`, `more::line("Less", Way::Up, msg)`; among the rows of a form — `more::form_line`; the words and arrow alone — `more::tail` |
 | a card with a `<details>` of three states (shut, main, all) and a switch | `device::device("Reverb", level).lamp(lamp(on, c)).icon(i).main(knob_row(..)).all(knob_grid(..)).more("5 more", "Less").on_level(msg).on_remove(msg)`; `.under(switch)` — what stays below the "more" line; `.aside(meter::reduction(db))`, `.window(msg)`, `.menu(entries)`, `.away(true)`; drag by the head in `reorder(..).head(device::HEAD)` |
 | a whole card row that is a `<button>`, icon buttons after it | `sound_head::sound_head(icon, colour, "Bass").note("Deep sub").on_press(msg).steps(prev, next).window(msg)`; `.aside(keys)` — keys of your own at the right end; without `on_press` — a bus: no hover; `named("Bass").strip(colour)` — no icon, the colour alone |
@@ -90,6 +95,7 @@ rules of a browser.
 | `<input type="range" disabled>` | `controls::slider(…).disabled(true)` |
 | a radio group of short words in one bar, segmented control | `segment([Choice::new("List", chosen, Some(msg)), …], scale::TEXT_SM)` |
 | tabs | `tab::group("Files", active)` |
+| tabs over a list, in a narrow panel | `segment::tabs(choices, width)`: counts, then words give way to icons; `grid grid-cols-3 w-full` — `.wide()`, equal shares of the width |
 | filter chips | `chips::chip("Drums", selected)` |
 | `<a href>` | `link::link_button("Read more", scale::TEXT_SM, msg)` |
 | card | `island::island(content)`: it fills the room it is given, so put it in a sized `container`; one that is as tall as its content is `card::card(content)` |
@@ -112,6 +118,8 @@ rules of a browser.
 | `<input type="file">` | `file_field("Choose a file", &self.files).on_browse(msg)`: the window of the system is yours to open; `.on_drop(Message::File)` takes files dragged from another program, `.accept(&["png"])`, `.multiple(true)`. Any part takes them inside `file_field::file_drop(content, msg)` |
 | `<select>` | `select::select(["WAV", "FLAC"], Some(format)).on_select(Message::Format)`, `None` while nothing is chosen; a long list — `.search(..)`, words it is also found by — `.tags(..)` |
 | `overflow: auto` with a styled bar | `scrollbar::vertical(scrollable(content))` |
+| `scroll-snap-type: y mandatory` with `scroll-snap-align: start` | `scrollbar::vertical(…).snap(Snap::Start)`, or `Snap::Center`, `Snap::End`; the same of `scrollbar::both`. The places are the children of the column or the row in the `scrollable` |
+| `scroll-snap-type: y proximity` | `.snap_near(Snap::Start)`: only where it stops near one |
 | `scroll-behavior: smooth` | `glide::allow(true)` once: every `scrollbar` glides after the wheel; a canvas of your own keeps a `glide::Glide` |
 | the minimap of a code editor, as the bar along the top of a canvas | `canvas::minimap`: a `Door` in the state of the canvas, `minimap::paint` for the thumb and the frame, `Map` for the picture |
 
@@ -127,6 +135,7 @@ rules of a browser.
 | `transition-colors duration-150` | automatic in `word` (a chip too), `key`, the scrollbar and `link::chip`/`news`; your own iced button: `.style(\|_, status\| transition::button_style(status, \|s\| …))` inside `transition::watch(…)` |
 | `shadow-md` | parts bring their own shadows; for a box of your own `frame(…).shadow(scale::SHADOW_MD)` |
 | `:root { --… }` | a `scheme::Palette`, set with `scheme::set(Look::build(…))` |
+| a ready theme, `data-theme="forest"`; `--background`, `--card`, `--foreground`, `--primary` of your own | `themes::Theme::Pine.palette()`; `Seed::new(card).base(background).ink(foreground).accent(primary).palette()` |
 | `.panel { --accent: …; }` | `scheme::scope(panel).accent(rgb)`, any variable with `.vars(\|v\| …)` |
 | `body { background; color }` | `.style(theme::window)` on `iced::application` |
 | `var(--chart-1)` … | `theme::series(0)` …, counted round; in a part that takes a tone — `Tone::Series(0)` |
@@ -135,15 +144,16 @@ rules of a browser.
 | `linear-gradient(90deg, …)` | two to eight colours — `iced::gradient::Linear` as a background; more of them, sharp edges, a hint, `in oklch`, `repeating-…` — `gradient::linear(90.0, [red, blue]).behind(content)` |
 | `radial-gradient(circle at 30% 40%, …)`, `conic-gradient(from 90deg, red 0 25%, gold 0)` | `gradient::radial([…]).circle().at(0.3, 0.4)`, `gradient::conic([stop(red).to(0.25), stop(gold).at(0.25)]).from(90.0)`; the ground of anything with `.behind(content).radius(…)`, or a picture with `.picture(size, scale)` |
 | `filter: blur(6px) brightness(0.8)` on a picture | `Filter::new().blur(6.0).brightness(0.8).picture(&picture)`: made once and shown with iced's `image`; also `.grayscale(1.0)`, `.sepia(1.0)`, `.hue_rotate(90.0)`, `.drop_shadow(0.0, 4.0, 6.0, shade)` and the others; `.color(color)` does the same to one colour. On a living part — [a box as one picture](#a-box-as-one-picture) |
-| `mix-blend-mode`, `background-blend-mode` | `blend::Mode::Multiply.color(below, above)` of two colours, `.picture(&below, &above)` of two pictures; what is under a living part nobody knows |
+| `mix-blend-mode`, `background-blend-mode` | `blend::Mode::Multiply.color(below, above)` of two colours, `.picture(&below, &above)` of two pictures; a living part over whatever is under it — [a box as one picture](#a-box-as-one-picture) |
 | `color-mix(in oklch, red 30%, blue)` | `blend::mix(Space::Oklch(Hue::Shorter), red, blue, 0.7)` |
 | `@keyframes`, `animation: pulse 1s ease 2 alternate` | `play(keyframes([(0.0, 1.0), (0.5, 0.4), (1.0, 1.0)]).lasts(second).repeat(Repeat::Times(2.0)).direction(Direction::Alternate), 1.0, \|light\| …)` in `keyframes`; `animation-play-state` — `.paused(…)`, `animationend` — `.on_end(message)`; `ease-in`, `ease-out`, `ease-in-out`, `linear` — `.ease(Ease::EASE_IN)`, `EASE_OUT`, `EASE_IN_OUT`, `LINEAR` |
-| `prefers-color-scheme` | `Options::prefers.color_scheme`; `scheme::color_scheme_changes()` tells when the system switches; the palette is the application's: `Palette::dark()` / `Palette::light()`, then `scheme::set` again |
+| `prefers-color-scheme` | `Options::prefers.color_scheme`; `scheme::color_scheme_changes()` tells when the system switches; the palette is the application's, a light and a dark one of `themes::Theme`, then `scheme::set` again |
 | `prefers-reduced-motion` | `Options::prefers.reduced_motion`: every duration is 0 and no frames are asked for (`motion::enabled()`) |
 | `prefers-contrast: more` | `Options::prefers.contrast = Contrast::More`: words, icons and lines stand further from their grounds, and fields and buttons get a line round them |
 | the text size of the system, zoom | `.scale_factor(…)` of `iced::application`, multiplied by `Options::prefers.zoom()` |
 | `:hover`, `:active`, `:disabled` | automatic in every part; one `state::Status` for all of them |
 | the keyboard of a page: Tab, Enter, Space, Esc, the arrows | off until you turn it on: `focus::keyboard(view)` round the root of the window |
+| `.box:focus-within { border-color: … }` | `frame(…).focus_within(\|it\| it.border(Line::Solid, 1.0, theme::accent()))`, the same of every box of `flex`: what is drawn changes, the sizes do not |
 | `:focus-visible` | the ring of the kit, drawn by the part when a key brought the focus; for a part of your own — `focus::press(content, msg, radius)` |
 | `tabindex="0"`, `tabindex="-1"` | `focus::press(…)`; `focus::untabbed(content)` |
 | `inert` on the rest of the page | a dialog in `surface::modal(…)` has it; for a layer of your own — `focus::scope(content)` |
@@ -163,18 +173,24 @@ What is done to an element with all that is in it. The words stand in a `frame(�
 | In CSS | In lumora-kit |
 |---|---|
 | `opacity: 0.5` | `.opacity(0.5)`: of the box, its shadow and all that is in it |
-| `filter: grayscale(1) blur(2px)` | `.filter(Filter::NONE.grayscale(1.0).blur(2.0))`, the filter of iced and not the one for pictures; all of CSS but `drop-shadow()` and `url()`; `opacity()` is the word above |
+| `filter: grayscale(1) blur(2px)` | `.filter(Filter::NONE.grayscale(1.0).blur(2.0))`, the filter of iced and not the one for pictures; all of CSS but `url()`; `opacity()` is the word above |
+| `filter: drop-shadow(0 4px 6px #0008)` | `.drop_shadow(scale::SHADOW_MD)`: by the shape of what is seen, with the layers of `.shadow(…)`, whose blur is twice the number of CSS; up to four |
+| `mix-blend-mode: multiply` | `.blend(Mode::Multiply)`, with `Mode` of `blend`: over what has been drawn under the box |
+| `isolation: isolate` | `.isolate()` |
 | `backdrop-filter: blur(12px)` | `.backdrop(Filter::NONE.blur(12.0))`, within the corners of the box |
 | `backdrop-blur-md bg-white/70 border` | `glass::glass(content)`: as much of the panel in it as keeps the words readable over anything |
 | `rotate: -6deg`, `scale: 1.05`, `translate: 4px 0` | `.rotate(Degrees(-6.0))`, `.scale(1.05)`, `.translate(4.0, 0.0)`; the neighbours stay, and a button in it is pressed where it is seen |
 | `transform: skew(10deg)`, `matrix(…)` | `.transform(Affine::skew(Degrees(10.0), Degrees(0.0)))`, `Affine { a, b, c, d, x, y }` |
 | `transform-origin: top left` | `.origin(0.0, 0.0)` |
 | `overflow: hidden` with `border-radius` | `.clip().radius(12.0)` |
+| `clip-path: circle()`, `ellipse()`, `inset(8px round 12px)`, `polygon(50% 0, 100% 100%, 0 100%)`, `path(…)` | `mask::clip_path(content, Shape::circle())`, `Shape::ellipse()`, `Shape::inset(8.0, 12.0)`, `Shape::polygon([(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)])`, `Shape::path(\|room\| …)`; what is cut away is not pressed |
+| `mask: linear-gradient(#000 calc(100% - 24px), transparent)` | `mask::fade(content).bottom(24.0)`, also `.top`, `.left` and `.right` |
+| `mask: url(star.svg)` | `mask::mask(content, star)`: any element, seen or not seen by how opaque it is |
 | `::backdrop { backdrop-filter: blur(4px) }` | `surface::modal_blurred(window, 4.0)` |
 
 Among the boxes of `parts::flex` such a box lies over the others, as in a browser. A change in time is that of any value: `keyframes::play` and
 `keyframes::Tween`. A box without any of these words costs nothing more; without a graphics card a large blur does:
-a plate of glass 400 × 300 takes about 30 ms.
+a plate of glass 400 × 300 takes about 5 ms and one of 1000 × 700 about 30, each time something changes under it.
 
 ## What is not here
 
@@ -183,14 +199,12 @@ of drawing something near them:
 
 | Not here | What there is |
 |---|---|
-| `clip-path` of another shape, `mask` | a picture that has the shape already |
-| `mix-blend-mode` with what happens to be under | `blend` of two colours or two pictures |
-| `letter-spacing`, `font-feature-settings`, `hyphens`, `text-shadow` | iced has no such words for a text; other figures are another font, `Fonts::numbers` |
-| `<sub>`, `<sup>`, `vertical-align` | `run("2").small()`, or the signs of the font |
+| `mask-type: luminance`, `mask-repeat`, `mask-composite` | a mask is an element of your own: repeat it there; one `mask` inside another is their `intersect` |
+| `font-feature-settings` | iced has no such words for a text; other figures are another font, `Fonts::numbers` |
+| `vertical-align` of a picture among words | the picture beside the text, `flex` with `Items::Baseline` |
 | `direction: rtl`, `writing-mode` | — |
-| `scroll-snap` | a list stops where it was let go |
-| `:focus-within` | a field and a group light up themselves; a box round them does not hear of it |
-| `float`, `columns` | a grid |
+| `float` | a grid, or `columns` |
+| `grid-template-columns: subgrid` | the same `.columns(…)` of numbers in both grids, or a [`table`](https://docs.rs/lumora-kit/latest/lumora_kit/parts/table/) |
 | a screen reader | parts have their roles and names (`Meaning`) for tests and tools; iced does not hand them to the system yet |
 
 ## Flex and grid
@@ -198,7 +212,7 @@ of drawing something near them:
 The feature `flex` of the kit (`lumora-kit = { version = "…", features = ["flex"] }`) brings boxes that
 are laid out as a browser does it. Every box is a `<div>`: they stand in one another, and all of them are
 laid out together. Where a box stands is compared with Chromium: on 141 pages written for it everything is
-where the browser has it, and of 400 pages with rules picked by chance nine in ten are. What is not is listed
+where the browser has it, and of 500 pages with rules picked by chance nine in ten are. What is not is listed
 in the documentation of `parts::flex`.
 
 ```css
@@ -230,6 +244,8 @@ let page: Element<_> = block([bar, cards]).into();
 | `align-items`, `justify-items`, `place-items`; `align-self`, `justify-self`, `place-self` | `.align_items(Items::Baseline)`, `.justify_items(…)`, `.place_items(…)`; `.align_self(Items::End)`, `.justify_self(…)`, `.place_self(…)`. A picture or a canvas has no words to stand on: `.baseline(12.0)` says where its line is |
 | `order`, `z-index` | `.order(1)`, `.z(1)`: among the boxes it stands with |
 | `grid-template-columns: 200px 1fr`, `repeat(3, 1fr)`, `repeat(auto-fit, minmax(180px, 1fr))` | `.columns([Track::from(200.0), Track::Fr(1.0)])`, `[repeat(3, [Track::Fr(1.0)])]`, `[auto_fit([minmax(180.0, Track::Fr(1.0))])]`, `auto_fill` too; `.rows(…)` the same |
+| the same with columns as wide as the longest of the names in them, which a style sheet cannot say: `repeat(auto-fill, minmax(max-content, 1fr))` is no rule there | `.columns([auto_fill([minmax(Track::MaxContent, Track::Fr(1.0))])])` |
+| how many columns there are now: `getComputedStyle(grid).gridTemplateColumns.split(" ").length` | `.on_columns(Message::Columns)`, told at first and when it changes; before the layout, for columns of a least width — `query::columns(room, 180.0, 16.0)` |
 | `grid-auto-rows`, `grid-auto-columns`, `grid-auto-flow: column dense` | `.auto_rows(…)`, `.auto_columns(…)`, `.auto_flow(Flow::ColumnDense)` |
 | `grid-column: 1 / -1`, `span 2` | `.grid_column(line(1).to(-1))`, `.grid_column(span(2))`, `.grid_row(…)` |
 | `grid-template-areas: "head head" "side body"`, `grid-area: head` | `.areas(["head head", "side body"])`, `.area("head")` |

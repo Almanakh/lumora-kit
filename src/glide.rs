@@ -83,16 +83,21 @@ impl Glide {
     /// The wheel sends a view seen at `seen` by `by`, no further than `0..=end`. On its way already, it
     /// goes that much further; sent back, it turns at once from where it is seen.
     pub fn send(&mut self, seen: Vector, by: Vector, end: Vector) {
+        let to = self.sent(seen, by, end);
+        self.go(seen, to);
+    }
+
+    /// Where [`Glide::send`] would send the view.
+    pub(crate) fn sent(&self, seen: Vector, by: Vector, end: Vector) -> Vector {
         let old = self.to().unwrap_or(seen);
         let axis = |seen: f32, old: f32, by: f32, end: f32| {
             let from = if (old - seen) * by < 0.0 { seen } else { old };
             (from + by).clamp(0.0, end.max(0.0))
         };
-        let to = Vector::new(
+        Vector::new(
             axis(seen.x, old.x, by.x, end.x),
             axis(seen.y, old.y, by.y, end.y),
-        );
-        self.go(seen, to);
+        )
     }
 
     /// The view seen at `seen` goes to `to`.

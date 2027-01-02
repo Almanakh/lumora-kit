@@ -774,10 +774,7 @@ struct Plate {
 const CELL: f32 = standard::scale::SPACE_1;
 
 fn measured(words: &str) -> f32 {
-    let face = crate::measure::Face {
-        size: standard::text(TEXT),
-        kind: crate::measure::FontKind::Regular,
-    };
+    let face = crate::measure::Face::new(standard::text(TEXT), crate::measure::FontKind::Regular);
     crate::measure::measured(words, face).ceil()
 }
 

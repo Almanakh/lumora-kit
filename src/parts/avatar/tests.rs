@@ -37,7 +37,7 @@ fn a_name_keeps_its_colour_and_names_share_out_all_of_them() {
 /// The letters of every colour read on their circle in both samples.
 #[test]
 fn the_letters_read_on_their_circle() {
-    for theme in testing::Theme::EVERY {
+    for theme in testing::Theme::ALL {
         testing::update(|choice| choice.theme = theme);
         testing::rebuild();
         let tones = (0..SERIES as u8).map(Tone::Series).chain([Tone::Neutral]);

@@ -573,7 +573,7 @@ pub fn progress_bar_in<'a>(
 /// Look of the progress bar: track and fill in the kit's neutral bar colours (`Look::bar`),
 /// not blue: blue is for selection and focus.
 fn progress_style(_theme: &iced::Theme) -> iced::widget::progress_bar::Style {
-    let (track, fill) = crate::scheme::with(|look| (look.bar.track, look.bar.rest));
+    let (track, fill) = crate::scheme::with(|look| (look.bar.track, look.done()));
     iced::widget::progress_bar::Style {
         background: iced::Background::Color(track),
         bar: iced::Background::Color(fill),

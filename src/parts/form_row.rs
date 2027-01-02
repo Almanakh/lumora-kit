@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn the_name_of_a_disabled_row_fades_as_a_disabled_part() {
-        for theme in crate::testing::Theme::EVERY {
+        for theme in crate::testing::Theme::ALL {
             crate::testing::update(|choice| {
                 *choice = crate::testing::Choice {
                     theme,

@@ -26,21 +26,21 @@ use std::borrow::Cow;
 use iced::advanced::text::{Highlight, Span};
 use iced::widget::text::{Alignment, LineHeight, Wrapping};
 use iced::widget::{Space, column, container, row, scrollable};
-use iced::{Background, Border, Color, Element, Font, Length, Padding, border};
+use iced::{Background, Border, Color, Element, Font, Length, Padding, Shadow, border};
 
 use crate::meaning::{Meaning, Role, meant};
-use crate::measure::laid_out;
+use crate::measure::{laid_out, tracked};
 use crate::parts::link;
 use crate::scheme as look;
-use crate::standard::{self, scale};
+use crate::standard::{self, ShadowLayer, scale};
 use crate::state::Tone;
 use crate::theme;
 
 mod flow;
+mod hyphens;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
-#[cfg(feature = "flex")]
 pub(super) use flow::words;
 
 /// The height of a line of a text to be read, in shares of its size: more than a control has, so that
@@ -72,8 +72,29 @@ pub struct Run<'a, M> {
     dim: bool,
     code: bool,
     mark: bool,
+    /// Over the line, or under it.
+    moved: Option<Moved>,
+    tracking: Option<f32>,
     color: Option<Color>,
     link: Option<M>,
+}
+
+/// Where the letters of a small piece stand beside the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    Up,
+    Down,
+}
+
+impl Moved {
+    /// How far up, in shares of the size of the piece: as the usual reset of a page has it
+    /// (`position: relative; top: -0.5em`). The line gets no higher.
+    fn up(self) -> f32 {
+        match self {
+            Self::Up => 0.5,
+            Self::Down => -0.25,
+        }
+    }
 }
 
 /// A piece of a line: plain until it is told more. Plain words need no `run`: `"words".into()`.
@@ -89,6 +110,8 @@ pub fn run<'a, M>(text: impl Into<Cow<'a, str>>) -> Run<'a, M> {
         dim: false,
         code: false,
         mark: false,
+        moved: None,
+        tracking: None,
         color: None,
         link: None,
     }
@@ -111,6 +134,28 @@ impl<M> Run<'_, M> {
     /// A step smaller (`<small>`).
     pub fn small(mut self) -> Self {
         self.small = true;
+        self
+    }
+
+    /// Small and over the line (`<sup>`): a power, the number of a note. The lines of the text stay as
+    /// far from each other as they are.
+    #[doc(alias("superscript", "vertical-align"))]
+    pub fn sup(mut self) -> Self {
+        self.moved = Some(Moved::Up);
+        self
+    }
+
+    /// Small and under the line (`<sub>`), as in H₂O.
+    #[doc(alias("subscript", "vertical-align"))]
+    pub fn sub(mut self) -> Self {
+        self.moved = Some(Moved::Down);
+        self
+    }
+
+    /// With so much room between its letters, in shares of their size (`letter-spacing: 0.1em`).
+    #[doc(alias("letter-spacing"))]
+    pub fn tracking(mut self, em: f32) -> Self {
+        self.tracking = Some(em);
         self
     }
 
@@ -234,6 +279,8 @@ pub struct Prose<'a, M> {
     what: What,
     size: Option<f32>,
     leading: Option<f32>,
+    tracking: f32,
+    shadows: Vec<Shadow>,
     color: Option<Color>,
     align: Alignment,
     lines: Option<usize>,
@@ -247,6 +294,8 @@ fn prose<'a, M>(what: What, words: impl Into<Runs<'a, M>>) -> Prose<'a, M> {
         what,
         size: None,
         leading: None,
+        tracking: 0.0,
+        shadows: Vec::new(),
         color: None,
         align: Alignment::Default,
         lines: None,
@@ -294,6 +343,23 @@ impl<M> Prose<'_, M> {
         self
     }
 
+    /// The room between its letters, in shares of their size (`letter-spacing: 0.1em`); less than
+    /// nothing brings them together, as a large heading likes it.
+    #[doc(alias("letter-spacing"))]
+    pub fn tracking(mut self, em: f32) -> Self {
+        self.tracking = em;
+        self
+    }
+
+    /// A shadow of its letters (`text-shadow`): your own layers or one of the table
+    /// (`scale::SHADOW_SM`); the first lies on top. Each layer is a picture of its own: for a heading,
+    /// not for every row of a list.
+    #[doc(alias("text-shadow"))]
+    pub fn shadow(mut self, layers: &[ShadowLayer]) -> Self {
+        self.shadows.extend(crate::finish::letter_shadows(layers));
+        self
+    }
+
     /// Its colour. Without it a text has the colour of the words around it, a caption the quiet one.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
@@ -310,6 +376,25 @@ impl<M> Prose<'_, M> {
     #[doc(alias("line-clamp"))]
     pub fn lines(mut self, most: usize) -> Self {
         self.lines = Some(most.max(1));
+        self
+    }
+
+    /// Its words may be broken at the end of a line (`hyphens: auto`): `split` gives the places of a word, in
+    /// bytes from its start. The library knows no language, so the rules come from the application: a crate
+    /// with the rules of its language, or a list of its own. Code is not broken, nor a word shorter than
+    /// five letters; two letters at least stay on each side.
+    ///
+    /// ```ignore
+    /// paragraph(words).hyphens(|word| rules.places(word))
+    /// ```
+    ///
+    /// A word can also say its places itself, with the sign U+00AD (`&shy;`) between its letters; it needs no
+    /// word here. What is copied has neither those signs nor the hyphens of the lines.
+    #[doc(alias("hyphenate", "soft hyphen", "shy", "word-break"))]
+    pub fn hyphens(mut self, mut split: impl FnMut(&str) -> Vec<usize>) -> Self {
+        for run in self.runs.iter_mut().filter(|run| !run.code) {
+            run.text = hyphens::softened(std::mem::take(&mut run.text), &mut split);
+        }
         self
     }
 
@@ -350,9 +435,10 @@ impl<M> Prose<'_, M> {
         })
     }
 
-    /// The height of its first line.
+    /// The height of a line, in whole pixels of the screen: the lines are equally far from each other, and
+    /// those of two columns stand side by side.
     fn line(&self) -> f32 {
-        self.own_size() * self.own_leading()
+        standard::snap(self.own_size() * self.own_leading())
     }
 
     fn font(&self) -> Font {
@@ -365,7 +451,8 @@ impl<M> Prose<'_, M> {
 
     /// The words as they are read.
     fn words(&self) -> String {
-        self.runs.iter().map(|run| run.text.as_ref()).collect()
+        let words = |run: &Run<'_, M>| hyphens::plain(&run.text).into_owned();
+        self.runs.iter().map(words).collect()
     }
 }
 
@@ -376,8 +463,17 @@ fn smaller(size: f32) -> f32 {
     below.unwrap_or(size)
 }
 
-/// `run` as the renderer takes it, in a text of `size` and `font`.
-fn span<'a, M>(run: Run<'a, M>, size: f32, line: f32, font: Font) -> (Span<'a>, Option<M>) {
+/// How large a piece over the line or under it is beside the words around it.
+const MOVED: f32 = 0.75;
+
+/// `run` as the renderer takes it, in a text of `size` and `font` with `tracking` between its letters.
+fn span<'a, M>(
+    run: Run<'a, M>,
+    size: f32,
+    line: f32,
+    font: Font,
+    tracking: f32,
+) -> (Span<'a>, Option<M>) {
     let mut face = if run.code {
         look::with(|look| look.fonts.mono)
     } else {
@@ -407,16 +503,20 @@ fn span<'a, M>(run: Run<'a, M>, size: f32, line: f32, font: Font) -> (Span<'a>, 
         (_, true) => Some(theme::track()),
         _ => None,
     };
+    let face = tracked(face, run.tracking.unwrap_or(tracking));
     let mut span = Span::new(run.text)
-        .font_maybe((face != font).then_some(face))
+        .font_maybe((face != tracked(font, tracking)).then_some(face))
         .color_maybe(ink)
         .underline(run.underlined || run.link.is_some())
         .strikethrough(run.struck);
-    if run.small {
+    let own = if run.small { smaller(size) } else { size };
+    let own = run.moved.map_or(own, |_| own * MOVED);
+    if own != size {
         // The line stays as high as the ones around it.
         span = span
-            .size(smaller(size))
-            .line_height(LineHeight::Absolute(line.into()));
+            .size(own)
+            .line_height(LineHeight::Absolute(line.into()))
+            .baseline_shift(run.moved.map_or(0.0, Moved::up));
     }
     if let Some(plate) = plate {
         span.highlight = Some(Highlight {
@@ -436,7 +536,7 @@ impl<'a, M: Clone + 'a> From<Prose<'a, M>> for Element<'a, M> {
         let (spans, links) = part
             .runs
             .into_iter()
-            .map(|run| span(run, size, line, font))
+            .map(|run| span(run, size, line, font, part.tracking))
             .unzip();
         let ground = if code { theme::track() } else { theme::panel() };
         let flow = Element::new(flow::Flow {
@@ -444,7 +544,8 @@ impl<'a, M: Clone + 'a> From<Prose<'a, M>> for Element<'a, M> {
             links,
             size,
             line,
-            font,
+            font: tracked(font, part.tracking),
+            shadows: part.shadows,
             color: part
                 .color
                 .or_else(|| (what == What::Caption).then(theme::text_dim)),
@@ -454,16 +555,25 @@ impl<'a, M: Clone + 'a> From<Prose<'a, M>> for Element<'a, M> {
             } else {
                 Wrapping::WordOrGlyph
             },
-            // A text aligned in its room takes the whole of it; code is as wide as its lines.
+            // A text stretched to its room takes the whole of it; code is as wide as its lines.
             width: match part.align {
-                Alignment::Default | Alignment::Left => Length::Shrink,
-                _ if code => Length::Shrink,
-                _ => Length::Fill,
+                Alignment::Justified if !code => Length::Fill,
+                _ => Length::Shrink,
             },
             lines: part.lines,
             chosen: part.selectable.then(|| theme::text_selection(ground)),
             still: part.chosen,
         });
+        // The lines are aligned among themselves by the renderer, and all of them together here.
+        let side = match part.align {
+            Alignment::Center => Some(iced::alignment::Horizontal::Center),
+            Alignment::Right => Some(iced::alignment::Horizontal::Right),
+            _ => None,
+        };
+        let flow = match side.filter(|_| !code) {
+            Some(side) => container(flow).width(Length::Fill).align_x(side).into(),
+            None => flow,
+        };
         match what {
             What::Heading(_) => meant(flow, Meaning::new(Role::Heading, words)),
             What::Code => plate(flow, ground),
@@ -496,10 +606,54 @@ fn plate<'a, M: 'a>(lines: Element<'a, M>, ground: Color) -> Element<'a, M> {
 
 /// A part of an [`article`] or of a [`list`]: a text, a list, or any element. Made with `into()`.
 pub struct Block<'a, M> {
-    content: Element<'a, M>,
+    body: Body<'a, M>,
     /// The height of its first line: a bullet stands in its middle.
     line: f32,
     kind: Kind,
+}
+
+/// What a block is made of.
+enum Body<'a, M> {
+    One(Part<'a, M>),
+    /// The items of a list and the room between them.
+    Rows(Vec<Part<'a, M>>, f32),
+}
+
+/// A piece of a text that stands over or under the others.
+pub(super) struct Part<'a, M> {
+    pub content: Element<'a, M>,
+    /// It is a text, or a row that ends with one: a column may end between its lines.
+    pub lines: bool,
+    /// The room over it.
+    pub room: f32,
+    /// It belongs to what follows: no column ends after it.
+    pub leads: bool,
+}
+
+impl<'a, M: 'a> Part<'a, M> {
+    fn new(content: impl Into<Element<'a, M>>, lines: bool) -> Self {
+        Self {
+            content: content.into(),
+            lines,
+            room: 0.0,
+            leads: false,
+        }
+    }
+}
+
+impl<'a, M: 'a> Block<'a, M> {
+    fn into_part(self) -> Part<'a, M> {
+        match self.body {
+            Body::One(part) => part,
+            Body::Rows(rows, gap) => {
+                let rows = rows.into_iter().map(|row| row.content);
+                Part::new(
+                    iced::widget::Column::with_children(rows).spacing(gap),
+                    false,
+                )
+            }
+        }
+    }
 }
 
 /// What a block is to its neighbours in an [`article`].
@@ -512,7 +666,7 @@ enum Kind {
 
 /// The first line of a block that is not a text.
 fn plain_line() -> f32 {
-    standard::text(scale::TEXT_BASE) * READING
+    standard::snap(standard::text(scale::TEXT_BASE) * READING)
 }
 
 impl<'a, M: Clone + 'a> From<Prose<'a, M>> for Block<'a, M> {
@@ -523,7 +677,15 @@ impl<'a, M: Clone + 'a> From<Prose<'a, M>> for Block<'a, M> {
                 What::Heading(_) => Kind::Heading,
                 _ => Kind::Text,
             },
-            content: part.into(),
+            body: Body::One({
+                // A heading is never the last of a column, and code stays on its one plate.
+                let leads = matches!(part.what, What::Heading(_));
+                let lines = matches!(part.what, What::Paragraph | What::Caption);
+                Part {
+                    leads,
+                    ..Part::new(part, lines)
+                }
+            }),
         }
     }
 }
@@ -542,9 +704,11 @@ impl<'a, M: Clone + 'a> From<String> for Block<'a, M> {
 
 impl<'a, M: 'a> From<List<'a, M>> for Block<'a, M> {
     fn from(list: List<'a, M>) -> Self {
+        let gap = list.gap;
         Self {
+            body: Body::Rows(list.rows(), gap),
+            line: plain_line(),
             kind: Kind::List,
-            ..Element::from(list).into()
         }
     }
 }
@@ -552,7 +716,7 @@ impl<'a, M: 'a> From<List<'a, M>> for Block<'a, M> {
 impl<'a, M: 'a> From<Element<'a, M>> for Block<'a, M> {
     fn from(content: Element<'a, M>) -> Self {
         Self {
-            content,
+            body: Body::One(Part::new(content, false)),
             line: plain_line(),
             kind: Kind::Text,
         }
@@ -566,17 +730,43 @@ pub fn article<'a, M: 'a>(blocks: impl IntoIterator<Item = Block<'a, M>>) -> Ele
     let mut page = column![];
     let mut above = None;
     for block in blocks {
-        let room = match (above, block.kind) {
-            (None, _) => 0.0,
-            // What follows a heading, and a list its words announce, belong to them.
-            (Some(Kind::Heading), _) | (_, Kind::List) => scale::SPACE_1,
-            (_, Kind::Heading) => BEFORE_HEADING,
-            _ => GAP,
-        };
+        let room = room(above, block.kind);
         above = Some(block.kind);
-        page = page.push(container(block.content).padding(Padding::ZERO.top(room)));
+        let content = block.into_part().content;
+        page = page.push(container(content).padding(Padding::ZERO.top(room)));
     }
     page.into()
+}
+
+/// The room over a block of `kind` under one of the kind `above`.
+fn room(above: Option<Kind>, kind: Kind) -> f32 {
+    match (above, kind) {
+        (None, _) => 0.0,
+        // What follows a heading, and a list its words announce, belong to them.
+        (Some(Kind::Heading), _) | (_, Kind::List) => scale::SPACE_1,
+        (_, Kind::Heading) => BEFORE_HEADING,
+        _ => GAP,
+    }
+}
+
+/// The pieces of `blocks` one under another with the room of an [`article`] over each: an item of a list
+/// is one of its own.
+pub(super) fn parts<'a, M: 'a>(blocks: impl IntoIterator<Item = Block<'a, M>>) -> Vec<Part<'a, M>> {
+    let mut out = Vec::new();
+    let mut above = None;
+    for block in blocks {
+        let room = room(above, block.kind);
+        above = Some(block.kind);
+        let (rows, gap) = match block.body {
+            Body::One(part) => (vec![part], 0.0),
+            Body::Rows(rows, gap) => (rows, gap),
+        };
+        out.extend(rows.into_iter().enumerate().map(|(at, part)| Part {
+            room: if at == 0 { room } else { gap },
+            ..part
+        }));
+    }
+    out
 }
 
 /// The words of somebody else (`<blockquote>`): quiet, with a line at their left.
@@ -588,7 +778,7 @@ pub fn quote<'a, M: 'a>(content: impl Into<Block<'a, M>>) -> Element<'a, M> {
         container(Space::new().width(scale::SPACE_0_5))
             .height(Length::Fill)
             .style(move |_| container::background(bar)),
-        container(content.into().content).style(move |_| container::Style {
+        container(content.into().into_part().content).style(move |_| container::Style {
             text_color: Some(ink),
             ..container::Style::default()
         }),
@@ -674,6 +864,14 @@ impl<M> List<'_, M> {
 
 impl<'a, M: 'a> From<List<'a, M>> for Element<'a, M> {
     fn from(list: List<'a, M>) -> Self {
+        Block::from(list).into_part().content
+    }
+}
+
+impl<'a, M: 'a> List<'a, M> {
+    /// Its items, each with its mark.
+    fn rows(self) -> Vec<Part<'a, M>> {
+        let list = self;
         let (size, font) = (
             standard::text(scale::TEXT_BASE),
             look::with(|look| look.fonts.numbers),
@@ -703,15 +901,11 @@ impl<'a, M: 'a> From<List<'a, M>> for Element<'a, M> {
                         .into()
                 }
             };
-            row![
-                container(mark).width(indent).center_y(item.line),
-                item.content
-            ]
-            .into()
+            let mark = container(mark).width(indent).center_y(item.line);
+            let item = item.into_part();
+            Part::new(row![mark, item.content], item.lines)
         });
-        iced::widget::Column::with_children(items)
-            .spacing(list.gap)
-            .into()
+        items.collect()
     }
 }
 

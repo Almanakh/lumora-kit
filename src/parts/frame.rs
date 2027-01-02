@@ -24,6 +24,7 @@ use iced::{
     Size, Theme, Vector, alignment, mouse,
 };
 
+use crate::focus;
 use crate::standard::{self, ShadowLayer};
 
 pub(super) mod effects;
@@ -70,6 +71,9 @@ pub struct Framed<'a, M> {
     align: (alignment::Horizontal, alignment::Vertical),
     clip: bool,
     skin: Skin,
+    /// The look while something inside has the focus, and whether it has.
+    within: Option<Box<Skin>>,
+    focused: bool,
 }
 
 /// A box around `content`, which shows nothing until it is told what. It is as large as the content,
@@ -100,6 +104,27 @@ pub fn frame<'a, M>(content: impl Into<Element<'a, M>>) -> Framed<'a, M> {
         align: (alignment::Horizontal::Left, alignment::Vertical::Top),
         clip: false,
         skin: Skin::default(),
+        within: None,
+        focused: false,
+    }
+}
+
+impl<'a, M: 'a> Framed<'a, M> {
+    /// Another look while a part inside has the focus (`:focus-within`): a field that is written in, a button
+    /// that Tab came to. What is not said again stays, and so do the sizes: only what is drawn changes.
+    ///
+    /// ```ignore
+    /// frame(field("Name", &self.name))
+    ///     .padding(scale::SPACE_3)
+    ///     .border(Line::Solid, 1.0, theme::edge_color())
+    ///     .focus_within(|it| it.border(Line::Solid, 1.0, theme::accent()))
+    /// ```
+    #[doc(alias = ":focus-within")]
+    pub fn focus_within(mut self, change: impl FnOnce(Self) -> Self) -> Self {
+        let mut other = frame(iced::widget::space());
+        other.skin = self.skin;
+        self.within = Some(Box::new(change(other).skin));
+        self
     }
 }
 
@@ -229,6 +254,12 @@ impl<M> Framed<'_, M> {
 
     effects::words!(skin.effects);
 
+    /// The look of now.
+    fn worn(&self) -> &Skin {
+        let within = self.within.as_deref().filter(|_| self.focused);
+        within.unwrap_or(&self.skin)
+    }
+
     /// The box of the asked shape in `limits`; `natural` is the size of the content with its room.
     fn shaped(&self, ratio: f32, limits: &layout::Limits, natural: impl FnOnce() -> Size) -> Size {
         let room = limits.max();
@@ -351,8 +382,9 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         viewport: &Rectangle,
     ) {
         let bounds = boxed(layout).bounds();
-        let cursor = self.skin.effects.cursor(bounds, cursor);
-        let viewport = &self.skin.effects.view(bounds, viewport);
+        let effects = self.worn().effects;
+        let cursor = effects.cursor(bounds, cursor);
+        let viewport = &effects.view(bounds, viewport);
         // What is cut away is not pressed either.
         let cursor = if self.clip && !cursor.is_over(bounds) {
             cursor.levitate()
@@ -369,6 +401,18 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
             shell,
             viewport,
         );
+        if self.within.is_some() {
+            let content = &mut self.content;
+            let focused = focus::within(|operation| {
+                let content = content.as_widget_mut();
+                content.operate(tree, inside(layout), renderer, operation);
+            });
+            let was = std::mem::replace(&mut self.focused, focused);
+            // The picture that is asked for now has the new look already.
+            if focused != was && !focus::is_frame(event) {
+                shell.request_redraw();
+            }
+        }
     }
 
     fn mouse_interaction(
@@ -380,8 +424,9 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let bounds = boxed(layout).bounds();
-        let cursor = self.skin.effects.cursor(bounds, cursor);
-        let viewport = &self.skin.effects.view(bounds, viewport);
+        let effects = self.worn().effects;
+        let cursor = effects.cursor(bounds, cursor);
+        let viewport = &effects.view(bounds, viewport);
         if self.clip && !cursor.is_over(bounds) {
             return mouse::Interaction::None;
         }
@@ -400,21 +445,21 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let cursor = self.skin.effects.cursor(boxed(layout).bounds(), cursor);
+        let skin = self.worn();
+        let cursor = skin.effects.cursor(boxed(layout).bounds(), cursor);
         let bounds = standard::snap_rect(boxed(layout).bounds());
-        let style = self.skin.style(style);
-        self.skin
-            .draw(renderer, bounds, viewport, self.clip, |renderer, view| {
-                self.content.as_widget().draw(
-                    tree,
-                    renderer,
-                    theme,
-                    &style,
-                    inside(layout),
-                    cursor,
-                    view,
-                );
-            });
+        let style = skin.style(style);
+        skin.draw(renderer, bounds, viewport, self.clip, |renderer, view| {
+            self.content.as_widget().draw(
+                tree,
+                renderer,
+                theme,
+                &style,
+                inside(layout),
+                cursor,
+                view,
+            );
+        });
     }
 
     fn overlay<'b>(
@@ -425,7 +470,7 @@ impl<M> Widget<M, Theme, Renderer> for Framed<'_, M> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
-        let translation = translation + self.skin.effects.moved(boxed(layout).bounds());
+        let translation = translation + self.worn().effects.moved(boxed(layout).bounds());
         self.content
             .as_widget_mut()
             .overlay(tree, inside(layout), renderer, viewport, translation)
@@ -449,7 +494,7 @@ impl<'a, M: 'a> From<Framed<'a, M>> for Element<'a, M> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::parts) mod tests {
     use iced::widget::{row, space};
 
     use super::*;
@@ -458,6 +503,56 @@ mod tests {
     use crate::testing::touch::{press, release, run};
 
     const ROOM: Size = Size::new(200.0, 120.0);
+
+    /// What `view`, with a field at its left and a key at its right in a window 200 by 40, has near its lower
+    /// left corner: at rest, after a click on the field, on the key, and after one more on the field and Tab.
+    pub(in crate::parts) fn corners(view: impl Fn() -> Element<'static, ()>) -> [[u8; 3]; 4] {
+        use iced::{Event, keyboard, mouse};
+        let mut film = crate::testing::Film::new(Size::new(200.0, 40.0), 1.0);
+        let (field, key) = (Point::new(40.0, 20.0), Point::new(150.0, 20.0));
+        let tab = crate::testing::touch::key(key, keyboard::key::Named::Tab).0;
+        let mut corner = |events: &[Event], at: Point| {
+            let (_, seen) = film.frame(view(), events, mouse::Cursor::Available(at), true);
+            let pixel = (38 * 200 + 12) * 4;
+            [seen[pixel], seen[pixel + 1], seen[pixel + 2]]
+        };
+        let click = |at| [press(at).0, release(at).0];
+        let rest = corner(&[], key);
+        let written = corner(&click(field), field);
+        let left = corner(&click(key), key);
+        let _ = corner(&click(field), field);
+        [rest, written, left, corner(&[tab], field)]
+    }
+
+    /// A box with a part that has the focus in it looks another way, and only then: with the keyboard it
+    /// goes on to the next stop, which may be in the box or not.
+    #[test]
+    fn a_box_around_the_focus_looks_another_way() {
+        use crate::focus::keyboard;
+        use iced::widget::{button, text, text_input};
+        let field = || {
+            let field = text_input("", "a").on_input(|_| ()).width(90.0);
+            frame(field)
+                .height(40.0)
+                .background(Color::BLACK)
+                .focus_within(|it| it.background(Color::WHITE))
+        };
+        let key = || crate::focus::press(button(text("a")).on_press(()), Some(()), 4.0);
+        let (dark, light) = ([0, 0, 0], [255, 255, 255]);
+        let seen = corners(move || keyboard(row![field(), key()]));
+        assert_eq!(seen, [dark, light, dark, dark]);
+        // Around both it goes on with the focus.
+        let both = move || {
+            let inner = row![text_input("", "a").on_input(|_| ()).width(90.0), key()];
+            let both = frame(inner).background(Color::BLACK).width(200.0);
+            keyboard(
+                both.height(40.0)
+                    .focus_within(|it| it.background(Color::WHITE)),
+            )
+        };
+        let seen = corners(both);
+        assert_eq!((seen[0], seen[1], seen[3]), (dark, light, light));
+    }
 
     /// Where the box and its content stand in a window of [`ROOM`].
     fn laid(framed: Framed<'static, ()>) -> (Rectangle, Rectangle) {

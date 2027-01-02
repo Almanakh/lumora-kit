@@ -1,5 +1,5 @@
 //! The sizes the engine leaves to the boxes, or finds in another way than a browser: a width by the content,
-//! a side by the shape, a column as high as what is in it.
+//! a side by the shape, a column as high as what is in it, columns of a grid by the widest of its boxes.
 
 use taffy::style as css;
 use taffy::{
@@ -405,6 +405,90 @@ impl<F: FnMut(usize, LayoutInput, &css::Style) -> LayoutOutput> Engine<F> {
         }
         let gaps = gap * (count.max(1) - 1) as f32;
         room + if one { most } else { most.max(all + gaps) }
+    }
+
+    /// The columns of the grid `at` that come as often as they go into it, and are as wide as what is in them
+    /// (`auto_fill([minmax(MaxContent, Fr(1.0))])`). The engine counts such columns by numbers only, as a
+    /// browser does; so the widest of its boxes is found before the layout.
+    pub(in crate::parts::flex) fn widest(&mut self, at: usize) {
+        /// What a track asks of its boxes, where it has no number.
+        fn word(track: &css::TrackSizingFunction) -> Option<AvailableSpace> {
+            match track.min {
+                _ if track.has_fixed_component() => None,
+                least if least.is_min_content() => Some(AvailableSpace::MinContent),
+                least if least.is_max_content() => Some(AvailableSpace::MaxContent),
+                _ => None,
+            }
+        }
+        let asks = |part: &css::GridTemplateComponent<String>| match part {
+            css::GridTemplateComponent::Repeat(again) => {
+                !matches!(again.count, css::RepetitionCount::Count(_))
+                    && again.tracks.iter().any(|track| word(track).is_some())
+            }
+            css::GridTemplateComponent::Single(_) => false,
+        };
+        if !(self.boxes[at].style.grid_template_columns.iter()).any(asks) {
+            return;
+        }
+        let mut columns = std::mem::take(&mut self.boxes[at].style.grid_template_columns);
+        let (mut least, mut most) = (None, None);
+        for part in columns.iter_mut().filter(|part| asks(part)) {
+            let css::GridTemplateComponent::Repeat(again) = part else {
+                continue;
+            };
+            for track in &mut again.tracks {
+                let found = match word(track) {
+                    Some(AvailableSpace::MinContent) => &mut least,
+                    Some(_) => &mut most,
+                    None => continue,
+                };
+                let room = word(track).unwrap_or(AvailableSpace::MaxContent);
+                let width = *found.get_or_insert_with(|| self.widest_box(at, room));
+                track.min = values::no_wider_than_the_whole(width);
+            }
+        }
+        self.boxes[at].style.grid_template_columns = columns;
+        self.boxes[at].found.clear();
+    }
+
+    /// The width of the widest box in the grid `at`, asked in `room`. One over several columns asks each for its
+    /// part; one from an edge to another takes what there is and asks for nothing.
+    fn widest_box(&mut self, at: usize, room: AvailableSpace) -> f32 {
+        use css::GridPlacement::{Auto, Line, Span};
+        let gap = (self.boxes[at].style.gap.width).resolve_or_zero(None, values::sum);
+        let input = LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            sizing_mode: SizingMode::InherentSize,
+            axis: RequestedAxis::Horizontal,
+            parent_size: taffy::Size::NONE,
+            available_space: taffy::Size {
+                width: room,
+                height: AvailableSpace::MaxContent,
+            },
+            ..LayoutInput::HIDDEN
+        };
+        let mut widest = 0.0_f32;
+        for n in 0..self.boxes[at].inside.len() {
+            let kid = self.boxes[at].inside[n];
+            let style = &self.of(kid).style;
+            if style.display == css::Display::None || style.position == css::Position::Absolute {
+                continue;
+            }
+            let over = match (&style.grid_column.start, &style.grid_column.end) {
+                (Auto | Line(_), Auto) | (Auto, Line(_)) => 1,
+                (Span(tracks), _) | (_, Span(tracks)) => (*tracks).max(1),
+                (Line(from), Line(to)) if (from.as_i16() > 0) == (to.as_i16() > 0) => {
+                    from.as_i16().abs_diff(to.as_i16()).max(1)
+                }
+                _ => continue,
+            };
+            let outside = style.margin.left.resolve_or_zero(None, values::sum)
+                + style.margin.right.resolve_or_zero(None, values::sum);
+            let over = f32::from(over);
+            let width = self.child(kid, input, None).size.width + outside;
+            widest = widest.max((width - gap * (over - 1.0)) / over);
+        }
+        widest
     }
 
     /// The least or the greatest width of the box `at` is one of its content (`min-width:

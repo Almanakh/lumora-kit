@@ -19,6 +19,10 @@
 
 #![warn(missing_docs)]
 
+// A test may draw an example, which names the kit as a program does.
+#[cfg(test)]
+extern crate self as lumora_kit;
+
 pub mod autoscroll;
 pub mod blend;
 pub mod body;
@@ -72,11 +76,12 @@ pub mod state;
 mod stateful;
 pub mod style;
 // Tests of an application: a window without a window, a choice of look, frozen clocks, a mouse.
-// Stable inside 0.3.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
+// Stable inside 0.4.x; the other hooks that `testing` turns on are `#[doc(hidden)]`.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;
 pub mod theme;
+pub mod themes;
 pub mod tip;
 pub mod transition;
 mod typed;

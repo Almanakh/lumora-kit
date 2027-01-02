@@ -13,9 +13,10 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, Widget};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::{Color, Element, Length, Rectangle, Renderer, Size, Theme, mouse};
+use iced::{Color, Element, Length, Rectangle, Renderer, Shadow, Size, Theme, mouse};
 
 use crate::measure::{self, Face, FontKind};
+use crate::standard::ShadowLayer;
 
 /// The fewest signs a cut takes away: "…" is itself about a sign wide, so taking one or two for
 /// it loses letters and gains no room. With only one or two too many, three still go.
@@ -72,7 +73,7 @@ pub fn fitted(words: &str, room: f32, face: Face) -> String {
         words.to_owned(),
         (room * 4.0).round().max(0.0) as u32,
         face.size.to_bits(),
-        face.kind.font(),
+        face.font(),
     );
     if let Some(cut) = FITTED.with(|fitted| fitted.borrow().get(&key).cloned()) {
         return cut;
@@ -115,7 +116,7 @@ pub fn fitted_middle(words: &str, room: f32, face: Face) -> String {
         format!("\u{1}{words}"),
         (room * 4.0).round().max(0.0) as u32,
         face.size.to_bits(),
-        face.kind.font(),
+        face.font(),
     );
     if let Some(cut) = FITTED.with(|fitted| fitted.borrow().get(&key).cloned()) {
         return cut;
@@ -280,6 +281,8 @@ pub struct Label<'a, M> {
     /// Cut at the end, in the middle ([`Label::middle`]) or at the start ([`Label::start`]).
     cut: Cut,
     color: Option<Color>,
+    /// Shadows of its letters, the first on top.
+    shadows: Vec<Shadow>,
     shown: String,
     inner: Element<'a, M>,
 }
@@ -287,18 +290,16 @@ pub struct Label<'a, M> {
 /// The caption `words` at size `size` in the face of the window text.
 pub fn label<'a, M: 'a>(words: impl Into<String>, size: f32) -> Label<'a, M> {
     let full = words.into();
-    let face = Face {
-        size,
-        kind: FontKind::Regular,
-    };
+    let face = Face::new(size, FontKind::Regular);
     Label {
-        inner: line(&full, face, None),
+        inner: line(&full, face, None, &[]),
         shown: full.clone(),
         full,
         face,
         sep: None,
         cut: Cut::End,
         color: None,
+        shadows: Vec::new(),
     }
 }
 
@@ -306,26 +307,39 @@ impl<'a, M: 'a> Label<'a, M> {
     /// Bold.
     #[must_use]
     pub fn strong(self) -> Self {
-        let face = Face {
-            kind: FontKind::Bold,
-            ..self.face
-        };
-        Self {
-            inner: line(&self.shown, face, self.color),
-            face,
-            ..self
-        }
+        self.font(FontKind::Bold)
     }
 
     /// In the typeface `kind` (mono figures, the head face, bold).
     #[must_use]
     pub fn font(self, kind: FontKind) -> Self {
-        let face = Face { kind, ..self.face };
         Self {
-            inner: line(&self.shown, face, self.color),
-            face,
+            face: Face { kind, ..self.face },
             ..self
         }
+        .laid()
+    }
+
+    /// With so much room between its letters, in shares of their size (`letter-spacing: 0.1em`); less
+    /// than nothing brings them together. The place of "…" is measured with it.
+    #[doc(alias("letter-spacing"))]
+    #[must_use]
+    pub fn tracking(self, em: f32) -> Self {
+        Self {
+            face: self.face.tracking(em),
+            ..self
+        }
+        .laid()
+    }
+
+    /// A shadow of its letters (`text-shadow`): your own layers or one of the table
+    /// (`scale::SHADOW_SM`); the first lies on top. Each layer is a picture of its own: for a title, not
+    /// for every row of a list.
+    #[doc(alias("text-shadow"))]
+    #[must_use]
+    pub fn shadow(mut self, layers: &[ShadowLayer]) -> Self {
+        self.shadows.extend(crate::finish::letter_shadows(layers));
+        self.laid()
     }
 
     /// Cut by whole parts joined by `sep` ([`fitted_parts`]): a summary loses its last parts
@@ -362,10 +376,16 @@ impl<'a, M: 'a> Label<'a, M> {
     #[must_use]
     pub fn color(self, color: Color) -> Self {
         Self {
-            inner: line(&self.shown, self.face, Some(color)),
             color: Some(color),
             ..self
         }
+        .laid()
+    }
+
+    /// With its line made anew from what it was told.
+    fn laid(mut self) -> Self {
+        self.inner = line(&self.shown, self.face, self.color, &self.shadows);
+        self
     }
 }
 
@@ -377,16 +397,22 @@ pub(crate) fn line_height(size: f32) -> f32 {
     LINE.to_absolute(size.into()).0
 }
 
-fn line<'a, M: 'a>(words: &str, face: Face, color: Option<Color>) -> Element<'a, M> {
+fn line<'a, M: 'a>(
+    words: &str,
+    face: Face,
+    color: Option<Color>,
+    shadows: &[Shadow],
+) -> Element<'a, M> {
     let text = iced::widget::text(words.to_owned())
         .size(face.size)
         .line_height(LINE)
         .wrapping(Wrapping::None);
     // The plain face is the window's default font, as with `text()`; only others are named.
     let text = match face.kind {
-        FontKind::Regular => text,
-        kind => text.font(kind.font()),
+        FontKind::Regular if face.tracking == 0.0 => text,
+        _ => text.font(face.font()),
     };
+    let text = (shadows.iter()).fold(text, |text, shadow| text.shadow(*shadow));
     match color {
         Some(color) => text.color(color).into(),
         None => text.into(),
@@ -427,7 +453,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Label<'a, M> {
         };
         if shown != self.shown {
             // The text's state (its paragraph) takes the new words at its own layout.
-            self.inner = line(&shown, self.face, self.color);
+            self.inner = line(&shown, self.face, self.color, &self.shadows);
             self.shown = shown;
         }
         let node = self
@@ -506,18 +532,12 @@ mod tests {
 
     #[test]
     fn empty_words_are_never_cut() {
-        let face = Face {
-            size: 12.0,
-            kind: crate::measure::FontKind::Regular,
-        };
+        let face = Face::new(12.0, crate::measure::FontKind::Regular);
         assert_eq!(fitted("", 0.0, face), "");
         assert_eq!(fitted_middle("", 0.0, face), "");
     }
 
-    const FACE: Face = Face {
-        size: 13.0,
-        kind: FontKind::Regular,
-    };
+    const FACE: Face = Face::new(13.0, FontKind::Regular);
 
     /// As is when it fits; otherwise a start with "…" that fits; a repeat comes from memory.
     #[test]
@@ -700,5 +720,24 @@ mod tests {
         let (words, at) = narrow.first().expect("label");
         assert!(words.ends_with('…'), "{words}");
         assert!(at.width <= 90.5, "{} > 90", at.width);
+    }
+
+    /// A label with room between its letters is cut by its real width: what is left fits, and is less
+    /// than of a plain one.
+    #[test]
+    fn a_label_with_room_between_letters_is_cut_by_its_own_width() {
+        let long = "Kick Punchy Long Name From A Pack 01";
+        let wide = FACE.tracking(0.2);
+        let cut = fitted(long, 120.0, wide);
+        assert!(cut.len() < fitted(long, 120.0, FACE).len(), "{cut}");
+        assert!(measure::fits(&cut, 120.0, wide), "{cut}");
+        let drawn = |em| {
+            let label: Element<'static, ()> = label("Kick 01", FACE.size).tracking(em).into();
+            crate::testing::texts(label, Size::new(400.0, 40.0))[0]
+                .1
+                .width
+        };
+        assert!((drawn(0.2) - measure::measured("Kick 01", wide)).abs() < 0.1);
+        assert!(drawn(0.2) > drawn(0.0) + 7.0 * 0.19 * FACE.size);
     }
 }

@@ -98,14 +98,14 @@ impl Skin {
         bounds: Rectangle,
         viewport: &Rectangle,
         clip: bool,
-        content: impl FnOnce(&mut Renderer, &Rectangle),
+        content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         (self.effects).draw(
             renderer,
             bounds,
             self.radius,
             viewport,
-            |renderer, viewport| self.plain(renderer, bounds, viewport, clip, content),
+            |renderer, viewport| self.plain(renderer, bounds, viewport, clip, &content),
         );
     }
 

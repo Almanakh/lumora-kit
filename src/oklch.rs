@@ -143,6 +143,21 @@ pub fn from_lch(lch: Lch) -> Color {
     color(lab_of(lch))
 }
 
+/// Lightness as the eye takes it, 0…1, from the lightness of OKLab: a step near black looks as large as the
+/// same step near white. OKLab is stretched there: a tenth from black is black still. The toe is
+/// Ottosson's (`bottosson.github.io/posts/colorpicker`, L with a reference white).
+pub fn seen(l: f32) -> f32 {
+    let x = TOE[2] * l - TOE[0];
+    0.5 * (x + (x * x + 4.0 * TOE[1] * TOE[2] * l).sqrt())
+}
+
+/// The lightness of OKLab that looks as `seen`: [`seen`] the other way.
+pub fn unseen(seen: f32) -> f32 {
+    (seen * seen + TOE[0] * seen) / (TOE[2] * (seen + TOE[1]))
+}
+
+const TOE: [f32; 3] = [0.206, 0.03, 1.206 / 1.03];
+
 /// `from` moved toward `to` by `share` (0 — `from`, 1 — `to`) in OKLab, as CSS
 /// `color-mix(in oklab, …)`: the way between two colours looks even. Opaque.
 pub fn mix(from: Color, to: Color, share: f32) -> Color {

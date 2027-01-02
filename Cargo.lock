@@ -1145,9 +1145,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2965edfbe41d39f0c745aeb4a2e7ae947bfcbd8c192d2caab54318a0c7591cd"
+checksum = "159393d2de0cb489284b66d6271d004c54e855b1fd73d651b2c00e451a9c54e4"
 dependencies = [
  "image",
  "lumora-iced-core",
@@ -1162,9 +1162,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-core"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff7e388a3be3ee058154a3d68ba7d8df364ba51b6835860ccbc95163d257c3ad"
+checksum = "dd8d82d45f8ef387c29ef44c710367bf73d94e43500fb911bacc2ab343c0d9a0"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -1180,9 +1180,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-cryoglyph"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaaa8f66dda08606178b0b6cdcbb1e6b7d3a545745035627dc383df6b37bd168"
+checksum = "bd26bf8e3d42272bd9178d80e6f443265190ee5d8ff1a6d088c226b6304b9247"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -1193,9 +1193,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-debug"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8af89651a2b0983cc6666cf65c0cb77ec3158e746f33bc8297a7b34ce11114b5"
+checksum = "dbc1299d82c684840faf57cd8f4b40d9e4c66a56bc0f0376f1042d703c49613b"
 dependencies = [
  "log",
  "lumora-iced-core",
@@ -1204,9 +1204,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-futures"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d1b2ba034027ffb560acbe5d1563a9fb3bf3cb11ca442209883f7b07b86eefb"
+checksum = "8d91b1fc0bd1c10cb667a57c8a34e896611a0681c2eaa266b08db503e6d8865f"
 dependencies = [
  "futures",
  "log",
@@ -1218,9 +1218,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-graphics"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01d4b10f05379d96c99f61480ce33ac7ab55ff386fe0f07743cc6375a5b3ec43"
+checksum = "9494f909fc5266404e6dadacf7a2c36b484833d916886ac3af8cb814c55d9d65"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -1240,9 +1240,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-program"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b653b5df2516125abb623b62e6f8616f5eb833063a0a46b93d9b83986461e4cb"
+checksum = "ee75932672619c8a6eae215568843b42c2a71916251b320e21c8182b90e06718"
 dependencies = [
  "lumora-iced-graphics",
  "lumora-iced-runtime",
@@ -1250,9 +1250,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-renderer"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c69704b1f1ee7d5f4428f951290b88e11dde787790ad70427ba6e54fe33fa86"
+checksum = "81ef814e8d0c8710faa9c599f00ca4a65f9d9162b756e1494d9513763f137a0a"
 dependencies = [
  "log",
  "lumora-iced-graphics",
@@ -1263,9 +1263,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-runtime"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25ce4d8cd1f0b8773f786265235f64dae09cbc77124f67334f6d585aced2f600"
+checksum = "f1be8e2744792c44d605c60e7e17f3cca478e2ef5ab16d73280f980dbc8aef5a"
 dependencies = [
  "bytes",
  "lumora-iced-core",
@@ -1276,18 +1276,18 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-selector"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a5e6bc2fb225dcaa34358ed6990b280ad47f523122a409c20210be110144845"
+checksum = "1809144b4dfbda7c8f3101a7096d124166894b2ddfc6c9c0a3af2d27e59c7e1f"
 dependencies = [
  "lumora-iced-core",
 ]
 
 [[package]]
 name = "lumora-iced-test"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6dd9bac35aa76813c0c403464c7e26aed0094d8b11f65a3683b3e65d052005f1"
+checksum = "097bd66d286eb63cb78932e3fc7c87ea2ef3e1b85b4e920d12d9a713c3f65bf9"
 dependencies = [
  "lumora-iced-futures",
  "lumora-iced-program",
@@ -1302,9 +1302,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-tiny-skia"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f2d6072dd360c32764e9c263fba946addd6a454d5da8aa865c78ab4ad9142f8"
+checksum = "d192ef46e7c41ffa12f8027b607f9c5d3f13ef40b874d53279744d1854c67c00"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1319,9 +1319,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-wgpu"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1de1d3658d1ca438ccfb6c5d3164d0594d3edddd9e3345be0d73af07dcdab10"
+checksum = "65d31c3ba4b255c50a492d9e085349d96e266030392ba45ebe4cfd0db607de4e"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -1341,9 +1341,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-widget"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "238367b7eccca1b3480ad08e94c2e2f13be824cbb4fca8e1375f37c945f9b40f"
+checksum = "1f32f9eeee65ea12aeb4847b4f76da6741f56839315d46537053842bb8cd7288"
 dependencies = [
  "log",
  "lumora-iced-renderer",
@@ -1355,9 +1355,9 @@ dependencies = [
 
 [[package]]
 name = "lumora-iced-winit"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7928073be8e1f2292bf457a3982f5df476a0f905dde495d96a3617ebee41a1c0"
+checksum = "81027b6f4c897a3332b51c5951b6c7b234f18f6afb854933afdfb11bad7e6c19"
 dependencies = [
  "log",
  "lumora-iced-debug",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "lumora-kit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "lumora-fx",
  "lumora-iced",

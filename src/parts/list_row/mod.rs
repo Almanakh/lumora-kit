@@ -335,17 +335,17 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
                 .push(icon::view(icon, chevron::CELL, quiet))
                 .push(space().width(ICON_GAP));
         }
-        let face = Type {
-            size: crate::standard::text(crate::standard::scale::TEXT_SM),
-            kind: FontKind::Regular,
-        };
+        let face = Type::new(
+            crate::standard::text(crate::standard::scale::TEXT_SM),
+            FontKind::Regular,
+        );
         let label = part.label.clone().into_owned();
         // The room for the words is known only at layout: they are cut to it there.
         line = line.push(responsive(move |room| {
             container(
                 text(crate::text::fitted(&label, room.width, face))
                     .size(face.size)
-                    .font(face.kind.font())
+                    .font(face.font())
                     .color(words)
                     .wrapping(text::Wrapping::None),
             )

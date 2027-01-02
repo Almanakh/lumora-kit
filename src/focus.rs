@@ -30,7 +30,7 @@ mod quiet;
 mod roving;
 
 pub use page::{AUTOFOCUS, keyboard, scope};
-pub(crate) use quiet::{Hears, Walk, enter, has_quiet, quiet, tell};
+pub(crate) use quiet::{Hears, Walk, enter, has_quiet, is_frame, quiet, tell, within};
 pub(crate) use roving::{Group, Ring, roving, stop};
 
 /// The button `content` in the Tab chain: when focused it shows the kit's ring with corner radius

@@ -76,7 +76,7 @@ mod tests {
     /// Stripes four points wide with a plate over all of them but the first twelve.
     fn view(plate: Framed<'static, ()>) -> Element<'static, ()> {
         let stripe = |at: usize| {
-            let ink = if at % 2 == 0 {
+            let ink = if at.is_multiple_of(2) {
                 Color::BLACK
             } else {
                 Color::WHITE
@@ -114,7 +114,7 @@ mod tests {
     /// In every sample the words on the glass are read over black and over white.
     #[test]
     fn words_on_the_glass_are_read_over_anything() {
-        for theme in Theme::EVERY {
+        for theme in Theme::ALL {
             testing::update(|choice| {
                 *choice = Choice {
                     theme,

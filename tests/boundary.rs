@@ -261,6 +261,9 @@ const FIELD: [&str; 25] = [
 /// about that field.
 const FIELD_NAMES: [&str; 2] = [concat!("note", "_"), concat!("clip", "_")];
 
+/// Names that begin so and are words of CSS: `clip-path` cuts a picture by a shape.
+const CSS_NAMES: [&str; 1] = ["clip_path"];
+
 /// The first word of the field in the line: a whole word of [`FIELD`] in any case (with a plural
 /// `s`), or a code name of [`FIELD_NAMES`].
 fn field_word(line: &str) -> Option<String> {
@@ -274,7 +277,7 @@ fn field_word(line: &str) -> Option<String> {
     }
     let names = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
     for name in names {
-        if FIELD_NAMES.iter().any(|start| name.starts_with(start)) {
+        if FIELD_NAMES.iter().any(|start| name.starts_with(start)) && !CSS_NAMES.contains(&name) {
             return Some(name.to_owned());
         }
     }
@@ -406,6 +409,11 @@ fn the_guards_see_planted_offences() {
         field_word(concat!("fn note", "_skin()")).as_deref(),
         Some(concat!("note", "_skin"))
     );
+    assert_eq!(
+        field_word(concat!("fn clip", "_path_of()")).as_deref(),
+        Some(concat!("clip", "_path_of"))
+    );
+    assert_eq!(field_word("clip_path(photo, Shape::circle())"), None);
     assert_eq!(
         field_word("a note to the reader; the viewport clips it"),
         None

@@ -6,11 +6,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use iced::advanced::layout;
 use iced::advanced::widget::Tree;
-use iced::widget::{space, text};
+use iced::widget::{row, space, text};
 use iced::{Color, Element, Length, Padding, Size};
 
 use super::*;
 use crate::parts::frame::Line;
+use crate::standard::scale::{SPACE_5, SPACE_6};
 
 /// How far a side of a box may be from that of the browser, in points: a side goes to the nearest whole
 /// pixel here, which is at most half a point away, and the words may be measured a hair apart.
@@ -63,6 +64,15 @@ const APART: &[&str] = &[
     "rare-189",
     "rare-192",
     "rare-195",
+    "filled-0",
+    "filled-3",
+    "filled-7",
+    "filled-39",
+    "filled-43",
+    "filled-44",
+    "filled-59",
+    "filled-71",
+    "filled-96",
 ];
 
 /// An opening tag: its attributes, and what was read of the page up to its end.
@@ -112,17 +122,25 @@ fn dressed(tag: &'static str, inside: Vec<Div<'static, ()>>, words: &str) -> Div
     let of = |wanted: &str| {
         (rules(style).find(|(name, _)| *name == wanted)).map(|(_, value)| points(value))
     };
+    let said = || {
+        text(words.to_owned())
+            .size(of("font-size").unwrap_or(14.0))
+            .line_height(iced::Pixels(of("line-height").unwrap_or(20.0)))
+            .font(crate::testing::FONT)
+    };
+    let filled =
+        (attributes.iter()).any(|(name, value)| *name == "class" && value.starts_with("row"));
     let mut div = match rules(style).find(|(name, _)| *name == "display") {
         Some((_, "flex")) => flex(inside),
         Some((_, "grid")) => grid(inside),
         _ if !inside.is_empty() => block(inside),
         _ if words.is_empty() => item(space().width(Length::Shrink).height(Length::Shrink)),
-        _ => item(
-            text(words.to_owned())
-                .size(of("font-size").unwrap_or(14.0))
-                .line_height(iced::Pixels(of("line-height").unwrap_or(20.0)))
-                .font(crate::testing::FONT),
-        ),
+        // A row with a stone at its end: an element that fills the width, as `.row` of `measure.cjs`.
+        _ if filled => {
+            let stone = space().width(SPACE_5).height(SPACE_6);
+            item(row![said().width(Length::Fill), stone])
+        }
+        _ => item(said()),
     };
     for (name, value) in rules(style) {
         div = rule(div, name, value);

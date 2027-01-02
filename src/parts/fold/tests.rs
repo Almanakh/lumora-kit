@@ -17,6 +17,7 @@ use crate::testing::touch::{Step, press, release, run};
 enum Heard {
     Toggle(Toggle),
     Body,
+    Shut,
 }
 
 const ROOM: Size = Size::new(300.0, 200.0);
@@ -237,6 +238,47 @@ fn a_change_that_comes_by_itself_is_there_at_once() {
     let _ = film.click(marked(false, 4), ARROW);
     assert_eq!(open(&mut film), whole);
     crate::testing::set_motion(true);
+    motion::freeze(None);
+}
+
+/// The body says once that it has gone: when its motion is over, and in the next frame if there is none.
+#[test]
+fn the_body_says_that_it_has_gone() {
+    let view = |open: bool| -> Element<'static, Heard> {
+        let body = container(text("Body")).height(80);
+        fold(container(text("Reverb")).height(24), body, open)
+            .on_toggle(Heard::Toggle)
+            .on_shut(Heard::Shut)
+            .into()
+    };
+    motion::freeze_now();
+    let mut film = Film::new(ROOM, 1.0);
+    let said =
+        |film: &mut Film, open: bool| film.frame(view(open), &[], Cursor::Unavailable, false).0;
+    assert_eq!(said(&mut film, false), [], "it was shut from the start");
+    let _ = said(&mut film, true);
+    let _ = film.click(view(true), ARROW);
+    let mut frames = 0;
+    let gone = loop {
+        motion::advance(FRAME);
+        let gone = said(&mut film, false);
+        assert_eq!(
+            gone.is_empty(),
+            film.wants_frame,
+            "not before the last frame"
+        );
+        if !gone.is_empty() {
+            break gone;
+        }
+        frames += 1;
+    };
+    assert_eq!(gone, [Heard::Shut]);
+    assert!(frames > 3, "{frames}");
+    assert_eq!(said(&mut film, false), [], "once");
+
+    // By itself: no motion, and it is said all the same.
+    let _ = said(&mut film, true);
+    assert_eq!(said(&mut film, false), [Heard::Shut]);
     motion::freeze(None);
 }
 

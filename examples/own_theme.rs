@@ -1,49 +1,23 @@
-//! Your own theme: a palette of your surfaces and your accent colour, and every part follows.
+//! Your own theme: a few colours of yours, and every part follows.
 //!
 //! ```text
 //! cargo run --example own_theme
 //! ```
 
-#![allow(
-    clippy::disallowed_methods,
-    reason = "a theme is where colours are written"
-)]
-
 use iced::widget::{column, container, row, text};
-use iced::{Color, Element, Length};
+use iced::{Element, Length};
 use lumora_kit::form::Variant;
 use lumora_kit::parts::{check::check, controls::switch, field::field, word::word};
-use lumora_kit::scheme::{self, Look, Options, Palette};
+use lumora_kit::scheme::{self, Look, Options, Seed};
 use lumora_kit::standard::scale;
 use lumora_kit::theme;
-use lumora_kit::theme::palette::{Materials, Tokens};
 
-/// A forest palette. Everything not named here comes from the dark sample.
-fn forest() -> Palette {
-    let base = Color::from_rgb8(0x14, 0x1a, 0x16);
-    let raise = Color::from_rgb8(0x1f, 0x29, 0x23);
-    let text = Color::from_rgb8(0xe7, 0xf0, 0xe9);
-    let dim = Color::from_rgb8(0x9c, 0xae, 0xa0);
-    // The kit's tables are `#[non_exhaustive]`: set the fields of a sample, field by field.
-    // Surfaces and ink the parts draw with.
-    let mut materials = Materials::DARK;
-    materials.base = base;
-    materials.raise = raise;
-    materials.tray = Color::from_rgb8(0x0f, 0x14, 0x11);
-    materials.status = base;
-    materials.t1 = text;
-    materials.t2 = dim;
-    // The same colours under the names the style helpers (`theme::…`) read.
-    let mut tokens = Tokens::dark();
-    tokens.panel = raise;
-    tokens.workspace = base;
-    tokens.text = text;
-    tokens.text_dim = dim;
-    let mut palette = Palette::dark();
-    palette.materials = materials;
-    palette.tokens = tokens;
-    palette
-}
+/// A forest: the panels, the window under them, the words and the accent. The other colours are counted from
+/// these, and stay readable whatever the four are.
+const FOREST: Seed = Seed::new([0x1f, 0x29, 0x23])
+    .base([0x10, 0x16, 0x12])
+    .ink([0xe7, 0xf0, 0xe9])
+    .accent([0x8e, 0xd6, 0x9f]);
 
 #[derive(Debug, Clone)]
 enum Message {
@@ -62,16 +36,7 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        scheme::set(Look::build(
-            forest(),
-            // Your accent colour. The kit derives the fill of a primary button, the text colour
-            // and the focus ring from it, keeping them readable.
-            {
-                let mut options = Options::default();
-                options.accent = Some([0x6c, 0xc4, 0x8a]);
-                options
-            },
-        ));
+        scheme::set(Look::build(FOREST.palette(), Options::default()));
         Self::default()
     }
 

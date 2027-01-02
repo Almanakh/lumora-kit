@@ -36,10 +36,13 @@
 //!   (`@container`), which is also right in a panel beside others;
 //! - a box over others ([`Div::absolute`], [`Div::z`]) is over the boxes it stands with, not over the
 //!   whole window: for that there is a [`popover`](crate::parts::popover);
-//! - there is no `float`; what stays in view while a list is scrolled is a [`sticky`](crate::parts::sticky).
+//! - there is no `float`; what stays in view while a list is scrolled is a [`sticky`](crate::parts::sticky);
+//! - there is no `subgrid`: the boxes in a box of a grid have no part in its columns;
+//! - columns that come as often as they fit may be as wide as what is in them, see [`auto_fill`]. A browser
+//!   takes only numbers there.
 //!
 //! Where the boxes stand is compared with Chromium in the tests: on pages written for it all of them are
-//! where the browser has them, and of 400 pages with rules picked by chance nine in ten are. The rest have
+//! where the browser has them, and of 500 pages with rules picked by chance nine in ten are. The rest have
 //! one of these in them:
 //!
 //! - a column that goes on in a second one ([`Div::column`] with [`Div::wrap`]) and takes its width or its
@@ -82,11 +85,15 @@ pub struct Div<'a, M> {
     body: Body<'a, M>,
     /// Other rules by the width of the whole layout.
     widths: Vec<(Widths, Change<'a, M>)>,
+    counts: Option<Count<'a, M>>,
 }
 
 /// What a box is told by [`Div::at`]. The box it is told to is empty, so it borrows nothing: a box that
 /// outlives the window it is put into still goes in among the others.
 type Change<'a, M> = Box<dyn Fn(Div<'static, M>) -> Div<'static, M> + 'a>;
+
+/// The message of [`Div::on_columns`].
+type Count<'a, M> = Box<dyn Fn(usize) -> M + 'a>;
 
 /// What is in a box.
 enum Body<'a, M> {
@@ -132,6 +139,8 @@ struct Rules {
     baseline: Option<f32>,
     padding: Padding,
     skin: Skin,
+    /// The look while something inside has the focus.
+    within: Option<Box<Skin>>,
 }
 
 impl Rules {
@@ -153,6 +162,7 @@ impl Rules {
             baseline: None,
             padding: Padding::ZERO,
             skin: Skin::default(),
+            within: None,
         }
     }
 }
@@ -183,6 +193,7 @@ pub fn item<'a, M>(content: impl Into<Element<'a, M>>) -> Div<'a, M> {
         rules: Rules::new(css::Display::Block),
         body: Body::Element(content.into()),
         widths: Vec::new(),
+        counts: None,
     }
 }
 
@@ -193,6 +204,7 @@ impl<'a, M> Div<'a, M> {
             rules: Rules::new(display),
             body: Body::Boxes(boxes.into_iter().collect()),
             widths: Vec::new(),
+            counts: None,
         }
     }
 
@@ -224,6 +236,21 @@ impl<'a, M> Div<'a, M> {
         change: impl Fn(Div<'static, M>) -> Div<'static, M> + 'a,
     ) -> Self {
         self.widths.push((Widths::Under(width), Box::new(change)));
+        self
+    }
+
+    /// Another look while a part in it has the focus (`:focus-within`): a field that is written in, a button
+    /// that Tab came to. What is not said again stays, and so do the sizes: only what is drawn changes, the
+    /// line, the ground, the shadow. Say it after the look at rest.
+    #[doc(alias = ":focus-within")]
+    pub fn focus_within(mut self, change: impl FnOnce(Div<'static, M>) -> Div<'static, M>) -> Self {
+        let other = Div {
+            rules: self.rules.clone(),
+            body: Body::Boxes(Vec::new()),
+            widths: Vec::new(),
+            counts: None,
+        };
+        self.rules.within = Some(Box::new(change(other).rules.skin));
         self
     }
 
@@ -459,7 +486,7 @@ impl<M> Div<'_, M> {
 }
 
 /// How a box lays out those in it.
-impl<M> Div<'_, M> {
+impl<'a, M> Div<'a, M> {
     /// From left to right (`flex-direction: row`), as by itself.
     pub fn row(self) -> Self {
         self.direction(css::FlexDirection::Row)
@@ -558,6 +585,21 @@ impl<M> Div<'_, M> {
     /// The columns of a grid (`grid-template-columns`): `columns([Px(240.0), Fr(1.0)])`.
     pub fn columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
         self.rules.css.grid_template_columns = tracks.into_iter().map(|t| t.part()).collect();
+        self
+    }
+
+    /// Tells how many columns stand in this grid: once at first, and again when it is another number. So the
+    /// program knows where the arrow down goes: as many boxes on.
+    ///
+    /// ```ignore
+    /// grid(cards).columns([auto_fill([minmax(Px(200.0), Fr(1.0))])]).on_columns(Message::Columns)
+    /// ```
+    ///
+    /// It is not for [`Div::at`]. Of several grids in one layout the first is the first also after one came
+    /// or went before it; where they do, each is better an element of its own in a
+    /// [`keyed`](iced::widget::keyed) column.
+    pub fn on_columns(mut self, message: impl Fn(usize) -> M + 'a) -> Self {
+        self.counts = Some(Box::new(message));
         self
     }
 

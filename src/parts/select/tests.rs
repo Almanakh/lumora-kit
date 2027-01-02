@@ -201,10 +201,10 @@ fn the_room_of_a_plate_takes_its_longest_option_whole() {
         for words in ["1/16", "A minor", "C# minor", "Web page"] {
             // An empty option has the plate's sides and the slack alone: add the slack back.
             let room = width(words) - width("") + crate::measure::MEASURE_SLACK;
-            let face = Face {
-                size: crate::standard::text(crate::standard::scale::TEXT_SM),
-                kind: FontKind::Regular,
-            };
+            let face = Face::new(
+                crate::standard::text(crate::standard::scale::TEXT_SM),
+                FontKind::Regular,
+            );
             assert!(fits(words, room, face), "{size:?}: «{words}» in {room}");
         }
     }

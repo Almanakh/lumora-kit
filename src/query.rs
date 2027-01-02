@@ -5,6 +5,7 @@
 //! - [`by_width`] builds another content for another width;
 //! - `parts::flex` (the feature `flex`) changes the rules of a box at a width and keeps its content:
 //!   `.column().at(query::MD, |it| it.row())`;
+//! - [`columns`] is how many columns fit;
 //! - [`beside`] is the one rule for a secondary word in a narrow row. A narrow panel does not cut such
 //!   words to "…" one letter at a time: they go whole, and the name keeps its room.
 
@@ -38,6 +39,16 @@ where
     iced::widget::responsive(move |room| view(room.width).into())
         .height(Length::Shrink)
         .into()
+}
+
+/// How many columns at least `least` wide stand in `room` with `gap` between them, and one where there is
+/// not even room for that. A grid with `auto_fill([minmax(least, Fr(1.0))])` makes as many; this is for what
+/// has to be known before it is laid out.
+pub fn columns(room: f32, least: f32, gap: f32) -> usize {
+    if least > room {
+        return 1;
+    }
+    1 + ((room - least) / (least + gap)) as usize
 }
 
 /// The least room a name keeps beside its secondary words: six spacing steps (24 px each) — about

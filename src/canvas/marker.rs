@@ -53,10 +53,10 @@ pub struct Marker<'a> {
 
 /// The words of a marker: bold body text, as a name of a place.
 fn face() -> Face {
-    Face {
-        size: standard::text(crate::standard::scale::TEXT_SM),
-        kind: FontKind::Bold,
-    }
+    Face::new(
+        standard::text(crate::standard::scale::TEXT_SM),
+        FontKind::Bold,
+    )
 }
 
 impl<'a> Marker<'a> {

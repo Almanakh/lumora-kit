@@ -1,10 +1,17 @@
 //! What is done to a box as to one picture, with all that is in it: `opacity`, `filter`, `transform`, a
-//! round `overflow: hidden`; and to what lies under it: `backdrop-filter`.
+//! round `overflow: hidden`; to what lies under it: `backdrop-filter`; and how the two are put together:
+//! `mix-blend-mode`.
 
 use iced::advanced::Renderer as _;
-use iced::advanced::renderer::{Filter, Group};
+use iced::advanced::renderer::{self, Filter, Group};
 use iced::border::Radius;
-use iced::{Affine, Point, Radians, Rectangle, Renderer, Vector, mouse};
+use iced::{Affine, Point, Radians, Rectangle, Renderer, Shadow, Vector, mouse};
+
+use crate::blend::Mode;
+use crate::standard::ShadowLayer;
+
+/// How many shadows by its shape a box may have: each draws the box once more.
+const SHADOWS: usize = 4;
 
 /// The effects of a box: none, until it is told of one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +25,10 @@ pub(in crate::parts) struct Effects {
     pub transform: Affine,
     /// The point that stays, in shares of the box.
     pub origin: Point,
+    pub blend: Mode,
+    pub isolate: bool,
+    /// Shadows by the shape of what is seen; the first lies on top.
+    shadows: [Option<Shadow>; SHADOWS],
 }
 
 impl Effects {
@@ -31,7 +42,16 @@ impl Effects {
         scale: 1.0,
         transform: Affine::IDENTITY,
         origin: Point::new(0.5, 0.5),
+        blend: Mode::Normal,
+        isolate: false,
+        shadows: [None; SHADOWS],
     };
+
+    /// The layers of a shadow by the shape of the box: those inside of it are left out, and none grows.
+    pub fn drop(&mut self, layers: &[ShadowLayer]) {
+        let mut layers = crate::finish::letter_shadows(layers);
+        self.shadows = std::array::from_fn(|_| layers.next());
+    }
 
     /// Whether the box is drawn as one picture. Such a box lies over its neighbours, as one with a
     /// `z-index` of its own does.
@@ -100,7 +120,7 @@ impl Effects {
         bounds: Rectangle,
         radius: Radius,
         viewport: &Rectangle,
-        paint: impl FnOnce(&mut Renderer, &Rectangle),
+        paint: impl Fn(&mut Renderer, &Rectangle),
     ) {
         let group = Group {
             radius,
@@ -108,10 +128,13 @@ impl Effects {
             filter: self.filter,
             backdrop: self.backdrop,
             transform: self.way(bounds),
+            blend: self.blend.into(),
+            isolate: self.isolate,
             ..Group::new(bounds)
         };
         let view = self.view(bounds, viewport);
-        renderer.with_group(group, |renderer| paint(renderer, &view));
+        let shadows: Vec<Shadow> = self.shadows.iter().flatten().copied().collect();
+        renderer::draw_with_shadows(renderer, group, &shadows, &view, paint);
     }
 }
 
@@ -154,6 +177,31 @@ macro_rules! words {
         /// `Filter::NONE.grayscale(1.0).blur(2.0)`. The filter is that of iced, `iced::Filter`.
         pub fn filter(mut self, filter: iced::Filter) -> Self {
             self.$($field).+.filter = filter;
+            self
+        }
+
+        /// A shadow of what is seen of the box, by its shape (`filter: drop-shadow()`): of a cut picture, of
+        /// letters without a ground, of the hole in a ring. `.shadow(…)` is that of the box itself, and
+        /// cheaper: here all of the box is drawn once more for each layer, and there may be four.
+        ///
+        /// The layers are those of `.shadow(…)` and as soft as they are there, where the third number of
+        /// `drop-shadow()` is half as large. They do not grow, and one inside of the box is left out.
+        pub fn drop_shadow(mut self, layers: &[crate::standard::ShadowLayer]) -> Self {
+            self.$($field).+.drop(layers);
+            self
+        }
+
+        /// How the box is laid on what is under it (`mix-blend-mode`): `Mode::Multiply` is a film over a
+        /// picture. It sees what has been drawn under it as far as the nearest box around that is a
+        /// picture of its own: one with an effect, or told to be one with `isolate`.
+        pub fn blend(mut self, mode: crate::blend::Mode) -> Self {
+            self.$($field).+.blend = mode;
+            self
+        }
+
+        /// What is blended inside of the box does not see what is under it (`isolation: isolate`).
+        pub fn isolate(mut self) -> Self {
+            self.$($field).+.isolate = true;
             self
         }
 
@@ -209,6 +257,7 @@ mod tests {
 
     use super::*;
     use crate::parts::frame::{Framed, frame};
+    use crate::standard::ShadowColor;
     use crate::standard::scale;
     use crate::testing::pixels;
     use crate::testing::touch::{press, release, run};
@@ -297,6 +346,49 @@ mod tests {
         assert_eq!(at(&round(false), 21, 21), [0xff; 3]);
         assert_eq!(at(&round(true), 21, 21), [0x40, 0x80, 0xc0]);
         assert_eq!(at(&round(true), 40, 40), [0xff; 3]);
+    }
+
+    /// A living box is laid on the window by the numbers of [`Mode::color`], half clear too. In a box of its
+    /// own it has nothing under it, and stays as it is.
+    #[test]
+    fn a_box_is_blended_as_two_colours_are() {
+        let (under, over) = (ink(0x40_80_c0), ink(0xe0_30_20));
+        for mode in Mode::ALL {
+            for share in [1.0, 0.5] {
+                let seen = at(&shown(halves().blend(mode).opacity(share)), 52, 40);
+                let want = mode.color(under, over.scale_alpha(share)).into_rgba8();
+                let near = (0..3).all(|channel| seen[channel].abs_diff(want[channel]) <= 2);
+                assert!(
+                    near,
+                    "{mode:?} at {share}: {seen:?}, two colours are {want:?}"
+                );
+            }
+            let alone = frame(halves().blend(mode)).isolate();
+            assert_eq!(at(&shown(alone), 52, 40), [0xe0, 0x30, 0x20], "{mode:?}");
+        }
+    }
+
+    /// The shadow is that of what is seen: of the dark half alone, and not of the box. The first layer
+    /// lies over the second.
+    #[test]
+    fn a_shadow_by_the_shape_has_the_shape() {
+        let layer = |x, y, rgb| ShadowLayer::new(x, y, 0.0, ShadowColor::Own(ink(rgb)));
+        let dark = container(space().width(20).height(20)).style(move |_| ink(0x20_10_00).into());
+        let layers = [layer(0.0, 20.0, 0xff_ff_ff), layer(10.0, 20.0, 0x00_ff_00)];
+        // The box goes from 20 to 60 and from 30 to 50; the half ends at 40.
+        let shown = shown(frame(dark).width(40).height(20).drop_shadow(&layers));
+        assert_eq!(at(&shown, 30, 40), [0x20, 0x10, 0x00]);
+        assert_eq!(at(&shown, 35, 60), [0xff; 3], "the first lies on top");
+        assert_eq!(
+            at(&shown, 45, 60),
+            [0x00, 0xff, 0x00],
+            "the second beside it"
+        );
+        assert_eq!(
+            at(&shown, 55, 60),
+            [0x40, 0x80, 0xc0],
+            "nothing of the empty half"
+        );
     }
 
     /// A button in a turned box is pressed where it is seen, and not where it was laid.

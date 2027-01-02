@@ -93,9 +93,18 @@ fn the_cut_follows_the_width() {
     assert_eq!(words(240.0), wide);
 }
 
+/// What [`copied_in`] gives in a window as wide as [`ROOM`].
+fn copied(part: Prose<'static, ()>, steps: &[Step]) -> Option<String> {
+    copied_in(part, ROOM.width, steps)
+}
+
 /// Copies what is chosen after `steps` in a window of `part`; Ctrl C is pressed as on a keyboard that
 /// types other letters.
-fn copied(part: Prose<'static, ()>, steps: &[Step]) -> Option<String> {
+pub(in crate::parts) fn copied_in(
+    view: impl Into<Element<'static, ()>>,
+    width: f32,
+    steps: &[Step],
+) -> Option<String> {
     struct Kept(Rc<RefCell<Option<String>>>);
     impl Clipboard for Kept {
         fn read(&self, _: clipboard::Kind) -> Option<String> {
@@ -115,7 +124,8 @@ fn copied(part: Prose<'static, ()>, steps: &[Step]) -> Option<String> {
         repeat: false,
     });
     let mut renderer = crate::testing::renderer("tiny-skia").expect("tiny-skia");
-    let mut ui = UserInterface::build(Element::from(part), ROOM, Cache::default(), &mut renderer);
+    let room = Size::new(width, ROOM.height);
+    let mut ui = UserInterface::build(view.into(), room, Cache::default(), &mut renderer);
     let kept = Rc::new(RefCell::new(None));
     let mut clipboard = Kept(Rc::clone(&kept));
     let frame = Event::Window(window::Event::RedrawRequested(crate::motion::now()));
@@ -232,4 +242,102 @@ fn a_line_of_code_is_whole() {
     assert_eq!(words, long);
     assert!(bounds.width > ROOM.width);
     assert_eq!(bounds.height, paragraph::<()>("a").line());
+}
+
+/// Pieces over the line and under it leave the lines of a text where they were, as in a page where
+/// `sub` and `sup` have no height of their own.
+#[test]
+fn a_piece_over_the_line_moves_no_line() {
+    let words = |how: fn(Run<'static, ()>) -> Run<'static, ()>| {
+        let piece = || how(run("2"));
+        paragraph([
+            "The deck is 120 m".into(),
+            piece(),
+            " of oak, and the rest of it, 40 m".into(),
+            piece(),
+            ", is pine from the north".into(),
+        ])
+    };
+    let plain = seen(words(|run| run), 200.0);
+    assert_eq!(seen(words(Run::sup), 200.0), plain);
+    assert_eq!(seen(words(Run::sub), 200.0), plain);
+}
+
+/// The number of a note is pressed where it is seen: over the line.
+#[test]
+fn a_link_over_the_line_is_pressed_there() {
+    let note = || paragraph(["".into(), run("[1]").sup().link(())]);
+    let size = standard::text(scale::TEXT_BASE);
+    let (_, height) = seen(note(), 240.0);
+    // The middle of its figures, from the top of the text.
+    let up = height / 2.0 - 0.5 * MOVED * size;
+    let at = Point::new(4.0, up);
+    let sent = touched(note().into(), ROOM, &[press(at), release(at)]);
+    assert_eq!(sent.len(), 1);
+}
+
+/// Room between the letters makes a text wider, by so much after each, and a cut text has fewer words.
+#[test]
+fn letters_with_room_between_them_take_more_of_the_line() {
+    let wide = |em| {
+        let part: Element<'static, ()> = paragraph("Departures").tracking(em).into();
+        texts(part, ROOM).remove(0).1.width
+    };
+    let size = standard::text(scale::TEXT_BASE);
+    assert!((wide(0.1) - wide(0.0) - 10.0 * 0.1 * size).abs() < 0.1);
+    assert!(wide(-0.05) < wide(0.0));
+    let cut = |em| seen(paragraph(TEXT).lines(1).tracking(em), 240.0).0.len();
+    assert!(cut(0.2) < cut(0.0));
+    // A piece has its own room, whatever the text says.
+    let own: Prose<'static, ()> = paragraph([run("Departures").tracking(0.0)]).tracking(0.1);
+    assert!((texts(own.into(), ROOM).remove(0).1.width - wide(0.0)).abs() < 0.1);
+}
+
+/// A word broken at the end of a line is one word for the mouse, the clipboard and a reader of the window.
+#[test]
+fn a_broken_word_is_taken_and_copied_whole() {
+    let words = "Unbelievable circumstances, notwithstanding";
+    let places = |word: &str| (2..word.len()).step_by(2).collect::<Vec<_>>();
+    let part = || paragraph(words).hyphens(places).selectable();
+    let (read, height) = seen(part(), 120.0);
+    assert_eq!(read, words);
+    let (_, plain) = seen(paragraph(words), 120.0);
+    assert!(height <= plain, "{height} in place of {plain}");
+    // The second line begins with the other half of the word.
+    let under = Point::new(4.0, LINE + 24.0);
+    let click = |at| [press(at), release(at)];
+    let twice = [click(under), click(under)].concat();
+    let word = copied_in(part(), 120.0, &twice).expect("a word");
+    assert!(words.contains(&word) && word.len() > 10, "{word}");
+    let far = Point::new(118.0, 190.0);
+    let all = [press(Point::new(0.0, LINE)), moved(far), release(far)];
+    assert_eq!(copied_in(part(), 120.0, &all).as_deref(), Some(words));
+}
+
+/// A text aligned in its room stands there in the room, not only its lines among themselves.
+#[test]
+fn the_lines_stand_where_they_are_aligned() {
+    let ends = |align: Alignment| {
+        let view: Element<'static, ()> = paragraph("aaaa aaaa aaaa\nbbb").align(align).into();
+        let seen = crate::testing::pixels(view, Size::new(300.0, 60.0), 1.0);
+        let inked = |x: usize, rows: std::ops::Range<usize>| {
+            rows.into_iter()
+                .any(|y| seen[(y * 300 + x) * 4..][..3] != seen[..3])
+        };
+        // The first line and the second.
+        [1..20, 21..40].map(|rows| {
+            let mut ink = (0..300).filter(|x| inked(*x, rows.clone()));
+            let first = ink.next().expect("a line");
+            (first, 300 - ink.next_back().unwrap_or(first))
+        })
+    };
+    for (left, _) in ends(Alignment::Left) {
+        assert!(left < 3, "{left}");
+    }
+    for (_, right) in ends(Alignment::Right) {
+        assert!(right < 4, "{right}");
+    }
+    for (left, right) in ends(Alignment::Center) {
+        assert!(left.abs_diff(right) < 4 && left > 90, "{left} {right}");
+    }
 }

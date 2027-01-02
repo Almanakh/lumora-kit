@@ -62,6 +62,8 @@ pub(crate) struct Drawer<'a, M> {
     pub(super) by_hand: bool,
     /// What a click on the arrow at the start of the head asks for.
     pub(super) on_toggle: Option<Box<dyn Fn(Toggle) -> M + 'a>>,
+    /// What is said when the body has gone.
+    pub(super) on_shut: Option<Box<dyn Fn() -> M + 'a>>,
 }
 
 /// A drawer with the body `shown` of `bodies` under `head` (from 1; 0 — shut).
@@ -86,6 +88,7 @@ pub(crate) fn drawer<'a, M>(
         holds: false,
         by_hand: false,
         on_toggle: None,
+        on_shut: None,
     }
 }
 
@@ -216,6 +219,8 @@ struct State {
     turn: Tween,
     /// Something still moves: frames are asked for.
     moving: bool,
+    /// It is shut and still, and that was said.
+    gone: bool,
     /// When a click inside was last heard: a change after it is its answer.
     clicked: Option<Instant>,
     /// Alt is held (from the keyboard's modifier events).
@@ -235,6 +240,7 @@ impl State {
             bodies: (1..=bodies).map(|at| Body::still(plan.has(at))).collect(),
             turn: Tween::still(f32::from(u8::from(plan.shown > 0))),
             moving: false,
+            gone: plan.shown == 0,
             clicked: None,
             alt: false,
             room: f32::INFINITY,
@@ -586,6 +592,13 @@ impl<M> Widget<M, Theme, Renderer> for Drawer<'_, M> {
                         state.settle();
                     }
                     shell.invalidate_layout();
+                }
+                let gone = state.plan.shown == 0 && !state.moving;
+                if gone != std::mem::replace(&mut state.gone, gone)
+                    && gone
+                    && let Some(on_shut) = &self.on_shut
+                {
+                    shell.publish(on_shut());
                 }
             }
             _ => {}

@@ -10,6 +10,7 @@ use iced::widget::text::{LineHeight, Shaping, Wrapping};
 use iced::{Element, Font, Length, Pixels, Rectangle, Renderer, Size};
 use taffy::{AvailableSpace, LayoutInput};
 
+use super::page::Kept;
 use crate::standard;
 
 /// What was found out about a text. It holds as long as the text says the same in the same letters, so
@@ -55,6 +56,16 @@ pub(super) struct Leaf<'x, 'a, M> {
     sure: bool,
     natural: Option<Node>,
     least: Option<f32>,
+    /// How it lies now, where that was its whole width or one it was given.
+    now: Option<Now>,
+}
+
+/// The last layout of an element, as long as it was not laid out in another way since.
+enum Now {
+    /// In one line with all the room there is ([`Leaf::natural`]).
+    Natural,
+    /// In a room of this width.
+    In(f32, Node),
 }
 
 /// A browser counts in sixty-fourths of a point, and a line of words takes the next whole one: what
@@ -80,6 +91,7 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
             sure: false,
             natural: None,
             least: None,
+            now: None,
         }
     }
 
@@ -95,6 +107,7 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
     }
 
     fn lay_in(&mut self, renderer: &Renderer, limits: &layout::Limits) -> Node {
+        self.now = None;
         let content = self.element.as_widget_mut();
         content.layout(self.tree, renderer, limits)
     }
@@ -170,9 +183,18 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
     fn natural(&mut self, renderer: &Renderer) -> Size {
         if self.natural.is_none() {
             self.natural = Some(self.lay(renderer, f32::INFINITY, true));
+            self.now = Some(Now::Natural);
         }
         let size = self.natural.as_ref().map_or(Size::ZERO, Node::size);
         Size::new(whole(size.width), whole(size.height))
+    }
+
+    /// Makes sure that it lies in a room of `width`: the rules ask for the same width more than once.
+    fn stand(&mut self, renderer: &Renderer, width: f32) {
+        if !matches!(&self.now, Some(Now::In(at, _)) if *at == width) {
+            let node = self.lay(renderer, width, false);
+            self.now = Some(Now::In(width, node));
+        }
     }
 
     /// The least width from `from` on in which nothing of it is cut: where something is, the room grows
@@ -223,21 +245,32 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
         if self.text {
             return (self.text(renderer, given, room), self.known.line);
         }
-        let natural = self.natural(renderer);
-        let width = match room {
-            AvailableSpace::Definite(room) if given => room,
-            AvailableSpace::Definite(room) if room < natural.width => self.fitting(renderer, room),
-            AvailableSpace::Definite(_) | AvailableSpace::MaxContent => natural.width,
-            AvailableSpace::MinContent => self.least(renderer),
+        let (width, bends) = match room {
+            // It is as wide as it is told: how wide it would be by itself is not asked.
+            AvailableSpace::Definite(room) if given && self.hint.width.is_fill() => (room, true),
+            _ => {
+                let natural = self.natural(renderer).width;
+                let width = match room {
+                    AvailableSpace::Definite(room) if given => room,
+                    AvailableSpace::Definite(room) if room < natural => {
+                        self.fitting(renderer, room)
+                    }
+                    AvailableSpace::Definite(_) | AvailableSpace::MaxContent => natural,
+                    AvailableSpace::MinContent => self.least(renderer),
+                };
+                (width, width < natural)
+            }
         };
-        let bends = width < natural.width || (given && self.hint.width.is_fill());
-        let node = bends.then(|| self.lay(renderer, width, false));
-        let height = node
-            .as_ref()
-            .map_or(natural.height, |node| whole(node.size().height));
-        let words = baseline
-            .then(|| node.as_ref().or(self.natural.as_ref()))
-            .flatten()
+        if bends {
+            self.stand(renderer, width);
+        }
+        let node = match &self.now {
+            Some(Now::In(_, node)) if bends => Some(node),
+            _ => self.natural.as_ref(),
+        };
+        let height = node.map_or(0.0, |node| whole(node.size().height));
+        let words = node
+            .filter(|_| baseline)
             .and_then(|node| first_line(self.element, self.tree, renderer, node));
         (Size::new(width, height), words)
     }
@@ -258,6 +291,9 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
             .as_ref()
             .map_or(f32::INFINITY, |it| it.size().width);
         let own = (natural..=natural + 1.0).contains(&most.width);
+        if let Some(node) = self.stands(size, most.width, own) {
+            return node;
+        }
         if own {
             most.width = f32::INFINITY;
         }
@@ -269,6 +305,30 @@ impl<'x, 'a, M> Leaf<'x, 'a, M> {
         }
         self.lay_in(renderer, &limits)
     }
+}
+
+impl<M> Leaf<'_, '_, M> {
+    /// The layout it has now, if in a box of `size` it would have the same: it was measured in this width
+    /// (`own`: in one line) and is as large as the box.
+    fn stands(&mut self, size: Size, width: f32, own: bool) -> Option<Node> {
+        // A height that fills the box, and a share of it in boxes of its own, mean something only now.
+        if self.text || self.hint.height.is_fill() || holds_boxes(self.tree) {
+            return None;
+        }
+        let node = match self.now.take()? {
+            Now::Natural if own => self.natural.take()?,
+            Now::In(_, node) if !own => node,
+            _ => return None,
+        };
+        let same = |a: f32, b: f32| (a - b).abs() < 0.001;
+        let now = node.size();
+        (same(now.width, width) && same(now.height, size.height)).then_some(node)
+    }
+}
+
+/// Whether there are boxes of [`super`] somewhere in `tree`.
+fn holds_boxes(tree: &Tree) -> bool {
+    tree.tag == tree::Tag::of::<Kept>() || tree.children.iter().any(holds_boxes)
 }
 
 /// The words of a text, if `tree` is one.

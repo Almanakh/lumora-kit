@@ -61,11 +61,11 @@ pub(crate) fn track_of(m: &palette::Materials, panel: Color) -> Color {
     crate::ink::fit(m.track, &[m.base, m.raise, panel], TRACK_MIN)
 }
 
-/// The window under the parts, for `iced::application(..).style(theme::window)`: the ground of
-/// [`workspace`] and the words of [`text`]. `body` of CSS.
+/// The window under the parts, for `iced::application(..).style(theme::window)`: `base`, a step away
+/// from the panels, so that they are seen on it, and the words of [`text`]. `body` of CSS.
 pub fn window<App>(_app: &App, _theme: &iced::Theme) -> iced::theme::Style {
     iced::theme::Style {
-        background_color: workspace(),
+        background_color: look::with(|look| look.materials.base),
         text_color: text(),
     }
 }
@@ -415,10 +415,13 @@ pub fn slider_rest_fill() -> Color {
 }
 
 /// Fill of a switch that is on, at rest: the tone of quiet words, the strongest thing of the two ways,
-/// so the eye finds what is on before what is off.
+/// so the eye finds what is on before what is off. A theme may give it a colour
+/// ([`look::Palette::filled`]).
 pub(crate) fn switch_on() -> Color {
-    // At least 3 : 1 against the panel in any theme, including a custom one on a light background.
-    accent::graphic(text_faint(), panel())
+    look::with(look::Look::filled).unwrap_or_else(|| {
+        // At least 3 : 1 against the panel in any theme, including a custom one on a light background.
+        accent::graphic(text_faint(), panel())
+    })
 }
 
 /// Colour of a slider's fill and handle frame: grey at rest, accent while dragged.

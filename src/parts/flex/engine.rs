@@ -3,9 +3,9 @@
 
 use taffy::style as css;
 use taffy::{
-    AvailableSpace, BlockContext, Cache, CacheTree, CalcHandle, Layout, LayoutBlockContainer,
-    LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput,
-    LayoutPartialTree, NodeId, RunMode, TraversePartialTree,
+    AvailableSpace, BlockContext, Cache, CacheTree, CalcHandle, DetailedGridInfo, Layout,
+    LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer,
+    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RunMode, TraversePartialTree,
 };
 
 use super::values;
@@ -23,6 +23,8 @@ struct Box_ {
     shape: Option<Shape>,
     found: Cache,
     layout: Layout,
+    /// How many columns stand in it, if it is a grid.
+    columns: usize,
 }
 
 /// All the boxes, and what tells the size of an element: `measure` is asked with the number the box
@@ -49,6 +51,7 @@ impl<F: FnMut(usize, LayoutInput, &css::Style) -> LayoutOutput> Engine<F> {
             leaf,
             found: Cache::new(),
             layout: Layout::with_order(0),
+            columns: 0,
         });
     }
 
@@ -66,6 +69,11 @@ impl<F: FnMut(usize, LayoutInput, &css::Style) -> LayoutOutput> Engine<F> {
     /// Where the box `at` is in the one it is measured from.
     pub fn layout(&self, at: usize) -> &Layout {
         &self.boxes[at].layout
+    }
+
+    /// How many columns stand in the box `at`; none if it is no grid.
+    pub fn columns(&self, at: usize) -> usize {
+        self.boxes[at].columns
     }
 
     fn of(&self, node: NodeId) -> &Box_ {
@@ -278,5 +286,12 @@ impl<F: FnMut(usize, LayoutInput, &css::Style) -> LayoutOutput> LayoutGridContai
 
     fn get_grid_child_style(&self, node: NodeId) -> &css::Style {
         &self.of(node).style
+    }
+
+    fn set_detailed_grid_info(&mut self, node: NodeId, grid: DetailedGridInfo<String>) {
+        // Those of `auto-fit` that stay empty are not there.
+        let gone = (grid.columns.collapsed_tracks.iter()).map(ExactSizeIterator::len);
+        let columns = grid.columns.positions.len() - gone.sum::<usize>();
+        self.boxes[usize::from(node)].columns = columns;
     }
 }

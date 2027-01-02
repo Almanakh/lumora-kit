@@ -64,7 +64,7 @@ fn long_words_wrap_and_the_cross_stays_on_the_first_line() {
 /// The words of every tone read on their plate in both samples.
 #[test]
 fn its_words_read_on_its_plate() {
-    for theme in testing::Theme::EVERY {
+    for theme in testing::Theme::ALL {
         testing::update(|choice| choice.theme = theme);
         testing::rebuild();
         for tone in Tone::ALL {

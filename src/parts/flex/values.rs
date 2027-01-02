@@ -97,7 +97,20 @@ pub(super) fn sum(sum: CalcHandle, whole: f32) -> f32 {
     let share = f32::from_bits((bits >> 32) as u32);
     // Moved up and down again as a number with a sign, so that points below zero stay so.
     let parts = (bits as u32) as i32 >> 3;
-    share * whole + parts as f32 / PARTS
+    let points = parts as f32 / PARTS;
+    if share == f32::INFINITY {
+        return points.min(whole);
+    }
+    share * whole + points
+}
+
+/// The lower end of a column: so many points, but no more than the whole grid has
+/// (`min(100%, 300px)`). It is kept as a sum with a share beyond all others.
+pub(super) fn no_wider_than_the_whole(points: f32) -> css::MinTrackSizingFunction {
+    packed(f32::INFINITY, (points * PARTS).ceil() / PARTS).map_or(
+        css::MinTrackSizingFunction::length(0.0),
+        css::MinTrackSizingFunction::calc,
+    )
 }
 
 impl Len {
@@ -206,6 +219,11 @@ pub fn repeat(times: u16, tracks: impl Into<Vec<Track>>) -> Track {
 
 /// `tracks` as often as they go into the grid: `auto_fill([minmax(Px(200.0), Fr(1.0))])` makes as many
 /// columns as the width has room for, with no width of the window named anywhere.
+///
+/// With a word for the lower end, `auto_fill([minmax(Track::MaxContent, Track::Fr(1.0))])`, there are as many as
+/// fit with every box whole: each as wide as the widest box asks, and no wider than the grid. With
+/// `Track::MinContent` it is the longest word in them. Every box is asked for its width then; a number, where
+/// one is known, costs nothing.
 pub fn auto_fill(tracks: impl Into<Vec<Track>>) -> Track {
     Track::Repeat(Times::Fill, tracks.into())
 }

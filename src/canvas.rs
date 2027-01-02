@@ -273,7 +273,7 @@ impl<'a> Label<'a> {
             position: self.at,
             color: word_ink(self.ink),
             size: Pixels(self.face.size),
-            font: self.face.kind.font(),
+            font: self.face.font(),
             align_x: self.align_x,
             align_y: self.align_y,
             // The table's leading, not the canvas default 1.2: the drawn line is the box above.
@@ -330,13 +330,11 @@ const TIP_TEXT: f32 = super::tip::NAME;
 const TIP_GAP: f32 = standard::scale::SPACE_1;
 
 fn tip_face(tone: TipWord) -> Face {
-    Face {
-        size: TIP_TEXT,
-        kind: match tone {
-            TipWord::Number => FontKind::Mono,
-            TipWord::Quiet | TipWord::Main => FontKind::Regular,
-        },
-    }
+    let kind = match tone {
+        TipWord::Number => FontKind::Mono,
+        TipWord::Quiet | TipWord::Main => FontKind::Regular,
+    };
+    Face::new(TIP_TEXT, kind)
 }
 
 /// Size of the tip with `words`: the "tip" row of the table (height and side padding).
@@ -395,7 +393,7 @@ pub fn tip(frame: &mut Frame, at: Point, words: &[(&str, TipWord)]) -> Rectangle
             position: Point::new(x, mid),
             color: word_ink(if *tone == TipWord::Quiet { quiet } else { main }),
             size: Pixels(face.size),
-            font: face.kind.font(),
+            font: face.font(),
             align_y: alignment::Vertical::Center,
             line_height: standard::line_height(face.size),
             ..Text::default()
@@ -667,10 +665,7 @@ mod tests {
         .expect("tiny-skia")
     }
 
-    const FACE: Face = Face {
-        size: 11.0,
-        kind: FontKind::Regular,
-    };
+    const FACE: Face = Face::new(11.0, FontKind::Regular);
 
     /// Whatever `shape` is, [`fill_on_screen`] leaves of it exactly what the round screen holds: a
     /// strip thinner than the corner and a shape that begins inside the corner too. Away from the

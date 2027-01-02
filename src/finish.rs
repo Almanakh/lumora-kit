@@ -551,7 +551,20 @@ pub(crate) fn shadow_ink(look: &Look, color: crate::standard::ShadowColor) -> Co
         ShadowColor::Black(share) => Color::BLACK.scale_alpha(share * crate::theme::shade()),
         ShadowColor::IslandShade => look.materials.island_shade,
         ShadowColor::Glow(share) => look.materials.on_glow.scale_alpha(share),
+        ShadowColor::Own(color) => color,
     }
+}
+
+/// `layers` as a shadow of letters (`text-shadow`): they have no inside and do not grow, so an inset
+/// layer is left out and a spread is not counted.
+pub(crate) fn letter_shadows(
+    layers: &[crate::standard::ShadowLayer],
+) -> impl Iterator<Item = iced::Shadow> {
+    (layers.iter().filter(|layer| !layer.inset)).map(|layer| iced::Shadow {
+        color: crate::scheme::with(|look| shadow_ink(look, layer.color)),
+        offset: iced::Vector::new(layer.x, layer.y),
+        blur_radius: layer.blur,
+    })
 }
 
 /// How far the shadow `layer` in `color` reaches past the box it falls from.

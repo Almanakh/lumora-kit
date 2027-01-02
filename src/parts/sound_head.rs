@@ -523,10 +523,7 @@ mod tests {
     /// A long name is cut in the middle: its end stays.
     #[test]
     fn a_long_name_keeps_its_end() {
-        let face = crate::measure::Face {
-            size: crate::standard::scale::TEXT_BASE,
-            kind: FontKind::Bold,
-        };
+        let face = crate::measure::Face::new(crate::standard::scale::TEXT_BASE, FontKind::Bold);
         let cut = text::fitted_middle("Bass Groover Deluxe 2", 90.0, face);
         assert!(cut.contains('…') && cut.ends_with('2'), "{cut}");
     }

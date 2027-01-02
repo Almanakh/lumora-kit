@@ -204,6 +204,19 @@ impl<'a, M> Fold<'a, M> {
         self
     }
 
+    /// Sends `message` when the body has gone: after the motion, or in the next frame if there is none. What
+    /// has to wait for an empty place waits for this: a cell of a grid that is as wide as the grid while
+    /// it is open goes back to its column now, and not under a body that still folds.
+    #[doc(alias = "transitionend")]
+    #[must_use]
+    pub fn on_shut(mut self, message: M) -> Self
+    where
+        M: Clone + 'a,
+    {
+        self.inner.on_shut = Some(Box::new(move || message.clone()));
+        self
+    }
+
     /// Air between the head and the body ([`GAP`] by default): a body whose rows go on from the head
     /// takes the gap of its list.
     #[must_use]

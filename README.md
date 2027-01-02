@@ -25,7 +25,7 @@ iced gives you layout, events and plain widgets. This crate gives you the parts 
 ```toml
 [dependencies]
 iced = { package = "lumora-iced", version = "0.14" }
-lumora-kit = "0.3"
+lumora-kit = "0.4"
 ```
 
 Rust 1.88 or newer.
@@ -112,8 +112,9 @@ any other widget. A control without an action (`.on_press`, `.on_change`) is dra
 | Choices | `check`, `radio`, `controls::switch`, `segment`, `chips`, `tab`, `select`, `multi_select`, `combobox` (any words, with suggestions), `choice_card`, `swatch_pick`, `color_picker`, `file_field` |
 | Text and numbers | `field`, `number_field`, `text_area`, `name_field` (renaming in place), `palette` (a command palette) |
 | Dates | `calendar`, `date_field` (with `month_field`, `week_field`, `time_field`) |
-| Text to be read | `prose`: headings, paragraphs, lists, quotes and code, with words in a line that look or act on their own; cut after some lines, chosen with the mouse |
-| A box of your own | `frame`: `margin`, `min-width`, `aspect-ratio`, a line of any kind, an outline, a shadow |
+| Text to be read | `prose`: headings, paragraphs, lists, quotes and code, with words in a line that look or act on their own; cut after some lines, broken with hyphens, chosen with the mouse. `columns`: a text in columns |
+| A box of your own | `frame`: `margin`, `min-width`, `aspect-ratio`, a line of any kind, an outline, a shadow, a filter, a blend mode |
+| A piece of a part | `mask`: edges that fade away, a cut by a circle or any shape, another element as a mask |
 | Layout as in a browser | `flex` with `grid` and `block`, a [feature](#features): every rule of `display: flex` and `grid`, other rules at other widths |
 | Values | `slider`, `range_slider` (two thumbs), `knob`, `knobs` (a row or a grid of them), `fader`, `plot` (lines, stems and a scale; points to drag) |
 | Showing a value | `meter`, `readout`, `lamp`, `badge`, `avatar` |
@@ -130,6 +131,7 @@ Beside the parts:
 
 | Module | What it is |
 |---|---|
+| `themes` | [Ready themes](#ready-themes), four light and five dark |
 | `scheme`, `theme` | The look: palettes, options, and the colours for what you draw yourself |
 | `standard` | The table of sizes; `standard::scale` has the names of Tailwind |
 | `state`, `form` | `Status` and `Tone`; `Variant` and `Size` |
@@ -158,8 +160,10 @@ cargo run --example forms         # a form with everything a form of HTML has, w
 cargo run --example event         # the parts that choose: suggestions, several of a list, a colour, a file
 cargo run --example files         # a tree, the way to a page, toasts, a warning, a job step by step
 cargo run --example page --features flex   # a page that is laid out anew at every width
-cargo run --example effects       # gradients, filters, blend modes and keyframes
-cargo run --example own_theme     # your own palette and accent colour
+cargo run --example effects       # gradients, filters, blend modes, masks and keyframes
+cargo run --example themes        # one window in every ready theme
+cargo run --example own_theme     # a theme of your own from four colours
+cargo run --example reading       # a text in columns, pictures that stop at each, a box that lights up
 cargo run --example audio_panel   # the panel of the first picture
 cargo run --example scene         # rain behind the panels
 ```
@@ -186,29 +190,47 @@ of a graph still need the mouse.
 A program that moves the focus itself needs none of this: [`focus`](https://docs.rs/lumora-kit/latest/lumora_kit/focus/)
 has the pieces one by one.
 
-## Your own look
+## Ready themes
 
-Start from a sample, change what is yours, and set it. The fill of a main button, the ink on it and the
-focus ring are worked out from your accent, so they stay readable:
+![One window in the nine ready themes: Light, Paper, Mist and Sage are light, Dark, Harbor, Pine, Ember and Plum are dark](https://raw.githubusercontent.com/Almanakh/lumora-kit/main/images/themes.png)
 
 ```rust,no_run
-use iced::Color;
-use lumora_kit::fonts::Fonts;
-use lumora_kit::scheme::{self, Look, Options, Palette};
+use lumora_kit::scheme::{self, Look, Options};
+use lumora_kit::themes::Theme;
 
-let mut palette = Palette::dark();
-palette.tokens.panel = Color::from_rgb8(0x1f, 0x29, 0x23);
-palette.materials.raise = palette.tokens.panel;
+scheme::set(Look::build(Theme::Pine.palette(), Options::default()));
+```
+
+`Theme::ALL` is the list for a settings page, `theme.name()` the word of one in it; `examples/themes.rs` is this
+window, with a `select` of the themes.
+
+## Your own look
+
+Say your panel and what else is yours, and the rest is counted from it: every other ground stands from the panel as
+far as in the samples, the words are moved until they read, a warning and the colours of a chart are fitted to your
+panel too. It is a dark theme when white words read better on the panel.
+
+```rust,no_run
+use lumora_kit::fonts::Fonts;
+use lumora_kit::scheme::{self, Look, Options, Seed};
+
+const FOREST: Seed = Seed::new([0x1f, 0x29, 0x23]) // the panels
+    .base([0x10, 0x16, 0x12]) // the window under them
+    .ink([0xe7, 0xf0, 0xe9]) // the words
+    .accent([0x8e, 0xd6, 0x9f]); // the main button, what is on
+
+let mut palette = FOREST.palette();
 palette.fonts = Fonts::every(iced::Font::with_name("Inter"));
+// Any of its colours may be changed by its name: `palette.tokens.card = …`.
 
 let mut options = Options::default();
-options.accent = Some([0x6c, 0xc4, 0x8a]);
 options.glow = 0; // 0, 100 or 200: how much light the parts give off
 
 scheme::set(Look::build(palette, options));
 ```
 
-`examples/own_theme.rs` is a whole theme of about thirty lines. Two more things to know:
+Only the panel has to be said. An accent that a person chooses goes into `Options::accent`: it paints the main button.
+Two more things to know:
 
 - **Scale.** If the window's scale factor is not 1, give it in `Options::scale`: hairlines stay one
   pixel of the screen wide.
@@ -293,7 +315,7 @@ name, variant and size, and the table tokens behind its numbers and colours.
 It is behind the feature `inspect`. Wrap your view in it, in debug builds only if you like:
 
 ```toml
-lumora-kit = { version = "0.3", features = ["inspect"] }
+lumora-kit = { version = "0.4", features = ["inspect"] }
 ```
 
 ```rust,ignore
@@ -316,7 +338,7 @@ The feature `testing` finds a part by its role and name and draws a window witho
 
 ```toml
 [dev-dependencies]
-lumora-kit = { version = "0.3", features = ["testing"] }
+lumora-kit = { version = "0.4", features = ["testing"] }
 iced_test = { package = "lumora-iced-test", version = "0.14" }
 ```
 
@@ -352,7 +374,7 @@ a picture in your repository (`testing::golden::References`) give it the functio
 | `advanced-shaping` | yes | iced's `advanced-shaping`: text is laid out with kerning and ligatures, in **every** text of the application. Without it the words of the parts are set wider or narrower. |
 | `inspect` | no | The `inspect` module: a plate over the window with the box, role, variant and tokens of the part under the mouse (Ctrl+Shift+I). The same API in debug and release builds. The parts describe themselves only after the application calls `inspect::set` or `inspect::inspector`, so a program that never calls them pays nothing. |
 | `flex` | no | `parts::flex`: boxes laid out as a browser does it, `display: flex`, `grid` and `block` with everything they take ([the table](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#flex-and-grid)). It brings one crate more, [Taffy](https://github.com/DioxusLabs/taffy); an application that has enough of the rows and columns of iced leaves it off. |
-| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.3.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
+| `testing` | no | The `testing` module for the tests of an application: a window without a window (`program`, `pixels`), a choice of look (`Choice`, `update`), frozen clocks (`freeze`, `advance`), a mouse (`touch`), parts found by their meaning (`find`, `parts`) and frames against reference pictures (`golden`). Stable inside 0.4.x. Other hooks that it turns on are hidden from the docs and carry no promise. Implies `headless`. |
 | `headless` | no | Finding parts by their meaning in a window without a window (`iced_test`). |
 
 The look of the kit is made for `crisp`, `web-colors` and `advanced-shaping`, and its reference frames
@@ -382,8 +404,7 @@ let card = frame(stack![
 
 - **Names may still change** before 1.0; what changed is in the
   [changelog](https://github.com/Almanakh/lumora-kit/blob/main/CHANGELOG.md).
-- **A few things of CSS are not here**, such as a mask, and a blend with whatever lies under a part. The list, with what
-  there is in their place, is
+- **A few things of CSS are not here**, such as text from right to left. The list, with what there is in their place, is
   [at the end of the table from CSS](https://github.com/Almanakh/lumora-kit/blob/main/FROM_CSS.md#what-is-not-here).
 - **It is used and tested on Windows.** Nothing in the code is made for Windows alone, but it has not been
   tested on Linux and macOS: reports are welcome.

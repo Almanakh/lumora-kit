@@ -1,12 +1,15 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::Tree;
+use iced::advanced::widget::{Tree, Widget};
 use iced::widget::{button, container, row, space, text};
 use iced::{Color, Element, Length, Point, Rectangle, Size};
 
 use super::Track::{Fr, Px};
 use super::*;
 use crate::query;
-use crate::testing::touch::{press, release, run};
+use crate::testing::touch::{moved, press, release, run};
 
 const ROOM: Size = Size::new(400.0, 200.0);
 
@@ -349,4 +352,211 @@ fn the_effects_are_of_the_box_with_those_in_it() {
     let cut = seen(page().width(60.0).radius(20.0).clip());
     assert_eq!(cut[..4], none[..4], "the corner");
     assert_ne!(whole[..4], none[..4]);
+}
+
+/// Every box around the part with the focus that has a look for it takes it, the others keep theirs.
+#[test]
+fn the_boxes_around_the_focus_look_another_way() {
+    use iced::widget::text_input;
+    let lit = |it: Div<'static, ()>| it.background(Color::WHITE);
+    let field = || {
+        let field = item(text_input("", "a").on_input(|_| ()).width(90.0));
+        field.align_self(Items::Start)
+    };
+    let (dark, light) = ([0, 0, 0], [255, 255, 255]);
+    // The box itself is at the corner, or one between it and the field, or one beside the field.
+    let whole = move || {
+        let page = flex([field(), stone(90.0, 40.0)]).background(Color::BLACK);
+        page.focus_within(lit).into()
+    };
+    let between = move || {
+        let inner = flex([field()]).height(40.0).background(Color::BLACK);
+        flex([inner.focus_within(lit), stone(90.0, 40.0)]).into()
+    };
+    let beside = move || {
+        let other = stone(25.0, 40.0).background(Color::BLACK).focus_within(lit);
+        flex([other, field()]).into()
+    };
+    let seen = |view: &dyn Fn() -> Element<'static, ()>| {
+        let [rest, written, left, _] = crate::parts::frame::tests::corners(view);
+        [rest, written, left]
+    };
+    assert_eq!(seen(&whole), [dark, light, dark]);
+    assert_eq!(seen(&between), [dark, light, dark]);
+    assert_eq!(seen(&beside), [dark, dark, dark]);
+}
+
+/// A row that fills its width, and counts how often it is laid out.
+fn counted(laid: &Rc<Cell<usize>>, view: Element<'static, ()>) -> Div<'static, ()> {
+    struct Counted(Element<'static, ()>, Rc<Cell<usize>>);
+    impl Widget<(), iced::Theme, iced::Renderer> for Counted {
+        fn size(&self) -> Size<Length> {
+            self.0.as_widget().size()
+        }
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.0)]
+        }
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &iced::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.1.set(self.1.get() + 1);
+            let content = self.0.as_widget_mut();
+            content.layout(&mut tree.children[0], renderer, limits)
+        }
+        fn draw(
+            &self,
+            _: &Tree,
+            _: &mut iced::Renderer,
+            _: &iced::Theme,
+            _: &iced::advanced::renderer::Style,
+            _: Layout<'_>,
+            _: iced::mouse::Cursor,
+            _: &Rectangle,
+        ) {
+        }
+    }
+    item(Element::new(Counted(view, laid.clone())))
+}
+
+/// An element that fills the width of its box is laid out in it once, and once more only where the box went
+/// to whole pixels wider than it was asked about.
+#[test]
+fn an_element_told_its_width_is_laid_out_once() {
+    let times = |room: f32, view: fn() -> Element<'static, ()>| {
+        let times = Rc::new(Cell::new(0));
+        let cells: Vec<_> = (0..12).map(|_| counted(&times, view())).collect();
+        let page = grid(cells).columns([auto_fill([minmax(Px(90.0), Fr(1.0))])]);
+        let all = laid_in(page, Size::new(room, 400.0));
+        assert_eq!(all[1].height, 20.0);
+        times.get()
+    };
+    let line = || {
+        let words = text("a b").size(14).line_height(iced::Pixels(20.0));
+        row![words, space::horizontal(), space().width(8).height(8)].into()
+    };
+    assert_eq!(times(400.0, line), 12, "four columns of whole points");
+    let of_parts = times(401.0, line);
+    assert!((12..=24).contains(&of_parts), "{of_parts} for 12 rows");
+    // What is as high as its box, or has boxes of its own, is laid out again in the size they got.
+    let high = || row![space().width(Length::Fill).height(20)].into();
+    assert_eq!(times(400.0, high), 12);
+    let boxes = || flex([stone(5.0, 20.0)]).into();
+    assert_eq!(times(400.0, boxes), 24);
+}
+
+/// A grid says how many columns stand in it at first and when it is another number, and no more.
+#[test]
+fn a_grid_tells_how_many_columns_it_has() {
+    let page = |boxes: usize, track: Track| -> Element<'static, usize> {
+        let cells = (0..boxes).map(|_| item(space().width(10).height(10)));
+        let inner = grid(cells).columns([track]).gap(10.0);
+        block([inner.on_columns(|columns| columns)]).into()
+    };
+    let told = |boxes, track, width| {
+        let steps = [moved(Point::ORIGIN), moved(Point::new(1.0, 1.0))];
+        run(page(boxes, track), Size::new(width, 100.0), &steps)
+    };
+    let least = || [minmax(Px(90.0), Fr(1.0))];
+    assert_eq!(told(7, auto_fill(least()), 400.0), [4]);
+    assert_eq!(told(2, auto_fill(least()), 400.0), [4]);
+    assert_eq!(
+        told(2, auto_fit(least()), 400.0),
+        [2],
+        "the empty ones are not there"
+    );
+    assert_eq!(told(7, auto_fill(least()), 50.0), [1]);
+    assert_eq!(told(7, repeat(3, [Fr(1.0)]), 50.0), [3]);
+
+    // In a window that gets narrower it says so.
+    let renderer = crate::testing::renderer("tiny-skia").expect("tiny-skia");
+    let mut view = page(7, auto_fill(least()));
+    let mut tree = Tree::new(&view);
+    let mut told = Vec::new();
+    for width in [400.0, 400.0, 390.0, 389.0, 400.0] {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, 100.0));
+        let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        view.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Window(iced::window::Event::Focused),
+            Layout::new(&node),
+            iced::mouse::Cursor::Unavailable,
+            &renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut iced::advanced::Shell::new(&mut told),
+            &Rectangle::with_size(ROOM),
+        );
+    }
+    assert_eq!(told, [4, 3, 4]);
+}
+
+/// The number of columns that is asked before the layout is the one the grid makes.
+#[test]
+fn the_columns_counted_ahead_are_those_of_the_grid() {
+    for least in [30.0, 90.5, 133.3] {
+        for room in 20..500_u16 {
+            let (room, gap) = (f32::from(room), 7.0);
+            let cells = (0..20).map(|_| stone(1.0, 1.0).justify_self(Items::Start));
+            let page = grid(cells).columns([auto_fill([minmax(least, Fr(1.0))])]);
+            let all = laid_in(page.gap(gap), Size::new(room, 400.0));
+            let first = all[1..].iter().filter(|cell| cell.y == all[1].y).count();
+            assert_eq!(query::columns(room, least, gap), first, "{least} in {room}");
+        }
+    }
+}
+
+/// As many columns as there is room for with every box whole: each as wide as the widest of them asks, and
+/// one that is no wider than the grid where there is not even room for that.
+#[test]
+fn a_column_is_as_wide_as_the_widest_box() {
+    let by_words = || auto_fill([minmax(Track::MaxContent, Fr(1.0))]);
+    let of = |track: Track, room: f32| -> Vec<Rectangle> {
+        let cells = [
+            stone(40.0, 10.0),
+            stone(80.0, 10.0).margin_left(10.0),
+            stone(20.0, 10.0),
+            // Two columns with the gap between them: 85 each, less than the widest.
+            stone(180.0, 10.0).grid_column(span(2)),
+            stone(300.0, 10.0).grid_column(line(1).to(-1)),
+            stone(300.0, 10.0).absolute(),
+            stone(300.0, 10.0).hide(),
+        ];
+        let page = grid(cells.map(|cell| cell.justify_self(Items::Stretch)));
+        laid_in(page.columns([track]).gap(10.0), Size::new(room, 200.0))
+    };
+    for room in [100.0, 189.0, 190.0, 289.0, 290.0, 300.0] {
+        let (own, told) = (
+            of(by_words(), room),
+            of(auto_fill([minmax(90.0, Fr(1.0))]), room),
+        );
+        assert_eq!(own, told, "in {room}");
+    }
+    assert_eq!(of(by_words(), 290.0)[3].x, 200.0, "three columns");
+    let page = |track| grid([words("Several words in one line")]).columns([track]);
+    let two = |room| {
+        let cells = [stone(40.0, 10.0), stone(90.0, 10.0)];
+        laid_in(
+            grid(cells).columns([by_words()]).gap(10.0),
+            Size::new(room, 200.0),
+        )
+    };
+    assert_eq!(two(190.0)[2].y, 0.0);
+    assert_eq!(two(189.0)[2].y, 20.0, "one below the other");
+    assert_eq!(
+        laid_in(page(by_words()), Size::new(60.0, 200.0))[1].width,
+        60.0
+    );
+    // By the longest word there is room for more.
+    let by_word = auto_fill([minmax(Track::MinContent, Fr(1.0))]);
+    let all = laid(grid([words("Several words"), words("in one line")]).columns([by_word]));
+    assert_eq!(all[2].y, 0.0);
+    // Where the track has a number they are counted by it, as in a browser.
+    let fixed = auto_fill([minmax(Track::MaxContent, 50.0)]);
+    let all = laid_in(
+        grid((0..6).map(|_| stone(60.0, 10.0))).columns([fixed]),
+        Size::new(250.0, 200.0),
+    );
+    assert_eq!((all[5].y, all[6].y), (0.0, 10.0));
 }

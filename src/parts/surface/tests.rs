@@ -216,7 +216,7 @@ fn far(a: [u8; 4], b: [u8; 4], by: u8) -> bool {
 #[test]
 fn corners_are_round_by_construction_in_every_theme_and_scale() {
     let mut failures = Vec::new();
-    for theme in ThemeName::EVERY {
+    for theme in ThemeName::ALL {
         for scale in [1.0_f32, 1.5, 2.0] {
             look::update(|now| {
                 *now = Choice {
@@ -582,7 +582,7 @@ fn a_risen_panel_is_one_ground_with_the_last_line() {
         (1.5, 80.0),
         (2.0, 80.3),
     ];
-    for theme in ThemeName::EVERY {
+    for theme in ThemeName::ALL {
         for (scale, high) in cases {
             let size = Size::new(200.0, high + status::HEIGHT);
             look::update(|now| {

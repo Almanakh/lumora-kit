@@ -373,10 +373,7 @@ where
         let measured = |words: &str| {
             (measure::measured(
                 words,
-                measure::Face {
-                    size: text_size,
-                    kind: FontKind::Regular,
-                },
+                measure::Face::new(text_size, FontKind::Regular),
             )
             // The words are cut when they do not fit with the slack (`measure::fits`): the room
             // keeps it too, or the longest option ends in «…» by a part of a pixel.

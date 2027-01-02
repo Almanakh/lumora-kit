@@ -282,7 +282,7 @@ mod tests {
     /// is seen over any block.
     #[test]
     fn the_line_is_told_from_the_hair_beside_it() {
-        for theme in Sample::EVERY {
+        for theme in Sample::ALL {
             testing::update(|choice| {
                 *choice = Choice {
                     theme,

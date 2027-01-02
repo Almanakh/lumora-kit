@@ -12,9 +12,10 @@ use taffy::{AvailableSpace, LayoutInput, MaybeResolve};
 use super::engine::{Engine, Shape};
 use super::values;
 use super::words::{Known, Leaf};
-use super::{Body, Change, Div, Rules, Widths};
+use super::{Body, Change, Count, Div, Rules, Widths};
 use crate::finish::lifted;
-use crate::standard;
+use crate::parts::frame::skin::Skin;
+use crate::{focus, standard};
 
 /// A box and where it is among the others. They stand in the order of the program, each before those
 /// in it.
@@ -23,6 +24,8 @@ struct Cell<'a, M> {
     said: Rules,
     now: Option<Rules>,
     widths: Vec<(Widths, Change<'a, M>)>,
+    /// Is told how many columns stand in it.
+    counts: Option<Count<'a, M>>,
     around: Option<usize>,
     /// Those that stand in it, in the order they are laid out.
     line: Vec<usize>,
@@ -36,11 +39,20 @@ struct Cell<'a, M> {
     turn: usize,
     /// It lies over the boxes drawn before it.
     over: bool,
+    /// Something in it has the focus.
+    focused: bool,
 }
 
 impl<M> Cell<'_, M> {
     fn rules(&self) -> &Rules {
         self.now.as_ref().unwrap_or(&self.said)
+    }
+
+    /// The look of now.
+    fn skin(&self) -> &Skin {
+        let rules = self.rules();
+        let within = rules.within.as_deref().filter(|_| self.focused);
+        within.unwrap_or(&rules.skin)
     }
 }
 
@@ -65,6 +77,7 @@ impl<'a, M> Page<'a, M> {
             said: div.rules,
             now: None,
             widths: div.widths,
+            counts: div.counts,
             around,
             line: Vec::new(),
             drawn: Vec::new(),
@@ -72,6 +85,7 @@ impl<'a, M> Page<'a, M> {
             there: true,
             turn: 0,
             over: false,
+            focused: false,
         });
         if let Some(around) = around {
             self.cells[around].line.push(at);
@@ -100,6 +114,7 @@ impl<'a, M> Page<'a, M> {
                     rules: cell.said.clone(),
                     body: Body::Boxes(Vec::new()),
                     widths: Vec::new(),
+                    counts: None,
                 };
                 for (widths, change) in &cell.widths {
                     if widths.hold(width) {
@@ -111,7 +126,8 @@ impl<'a, M> Page<'a, M> {
             let rules = cell.rules();
             let over = rules.z.is_some()
                 || rules.css.position != css::Position::Static
-                || rules.skin.effects.any();
+                || rules.skin.effects.any()
+                || rules.within.as_ref().is_some_and(|skin| skin.effects.any());
             cell.there = there && !rules.hidden;
             cell.over = over;
         }
@@ -274,7 +290,7 @@ impl<'a, M> Page<'a, M> {
     fn seen(&self, at: usize, layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::Cursor {
         let cell = &self.cells[at];
         let cursor = (cell.around).map_or(cursor, |around| self.seen(around, layout, cursor));
-        let effects = &cell.rules().skin.effects;
+        let effects = &cell.skin().effects;
         effects.cursor(layout.child(at).bounds(), cursor)
     }
 
@@ -285,7 +301,7 @@ impl<'a, M> Page<'a, M> {
             Some(around) => self.moved(around, layout, viewport),
             None => (*viewport, Vector::ZERO),
         };
-        let effects = &cell.rules().skin.effects;
+        let effects = &cell.skin().effects;
         let bounds = layout.child(at).bounds();
         (effects.view(bounds, &view), by + effects.moved(bounds))
     }
@@ -344,6 +360,31 @@ impl<'a, M> Page<'a, M> {
         }
     }
 
+    /// Finds the boxes with the focus in them, where the look of one depends on it; whether one has changed.
+    fn look_within(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
+        if self.cells.iter().all(|cell| cell.rules().within.is_none()) {
+            return false;
+        }
+        let full: Vec<_> = self.full().collect();
+        let holder = full.into_iter().find(|(at, leaf)| {
+            let own = layout.child(*at).child(0);
+            let content = self.elements[*leaf].as_widget_mut();
+            focus::within(|walk| content.operate(&mut tree.children[*leaf], own, renderer, walk))
+        });
+        let mut around = holder.map(|(at, _)| at);
+        let mut holds = vec![false; self.cells.len()];
+        while let Some(at) = around {
+            holds[at] = true;
+            around = self.cells[at].around;
+        }
+        let mut changed = false;
+        for (cell, holds) in self.cells.iter_mut().zip(holds) {
+            changed |= cell.focused != holds && cell.rules().within.is_some();
+            cell.focused = holds;
+        }
+        changed
+    }
+
     /// The boxes with an element that is there, and which one.
     fn full(&self) -> impl Iterator<Item = (usize, usize)> {
         (self.cells.iter().enumerate())
@@ -370,9 +411,8 @@ impl<'a, M> Page<'a, M> {
         let rules = cell.rules();
         let own = layout.child(at);
         let bounds = standard::snap_rect(own.bounds());
-        let style = rules.skin.style(style);
-        rules
-            .skin
+        let style = cell.skin().style(style);
+        cell.skin()
             .draw(renderer, bounds, viewport, rules.clip, |renderer, view| {
                 if let Some(leaf) = cell.leaf {
                     if own.bounds().intersects(view) {
@@ -498,8 +538,15 @@ fn beside(margin: css::LengthPercentageAuto, width: f32) -> f32 {
         .unwrap_or_default()
 }
 
-/// What is known of the elements from the last layout.
-type Kept = Vec<Known>;
+/// What is known from the last layout.
+#[derive(Default)]
+pub(super) struct Kept {
+    /// Of the elements.
+    known: Vec<Known>,
+    /// Of the grids that tell how many columns they have ([`Div::on_columns`]): how many there are, and how
+    /// many they told.
+    columns: Vec<(usize, Option<usize>)>,
+}
 
 impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
     fn tag(&self) -> tree::Tag {
@@ -507,7 +554,7 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Kept::new())
+        tree::State::new(Kept::default())
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -535,11 +582,11 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
         self.dress(room.width);
 
         let mut elements = std::mem::take(&mut self.elements);
-        let kept = tree.state.downcast_mut::<Kept>();
-        kept.resize_with(elements.len(), Known::default);
+        let Kept { known, columns } = tree.state.downcast_mut::<Kept>();
+        known.resize_with(elements.len(), Known::default);
         let mut leaves: Vec<Leaf<'_, '_, M>> = (elements.iter_mut())
             .zip(&mut tree.children)
-            .zip(kept)
+            .zip(known)
             .map(|((element, tree), known)| Leaf::new(element, tree, known))
             .collect();
         let words: Vec<bool> = (self.cells.iter())
@@ -554,8 +601,12 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
         let high = least.height == room.height || !tight.height;
         let high = (high && room.height.is_finite()).then_some(room.height);
 
-        let nodes = self.lay(&mut leaves, least, wide, high, room, renderer, &words);
+        let (nodes, counted) = self.lay(&mut leaves, least, wide, high, room, renderer, &words);
         drop(leaves);
+        columns.resize(counted.len(), (0, None));
+        for (kept, now) in columns.iter_mut().zip(counted) {
+            kept.0 = now;
+        }
         self.elements = elements;
         nodes
     }
@@ -589,6 +640,14 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        let columns = &mut tree.state.downcast_mut::<Kept>().columns;
+        let counts = self.cells.iter().filter_map(|cell| cell.counts.as_ref());
+        for (count, (now, told)) in counts.zip(columns) {
+            if *now > 0 && *told != Some(*now) {
+                *told = Some(*now);
+                shell.publish(count(*now));
+            }
+        }
         let cover = self.cover(layout, cursor);
         let full: Vec<_> = self.full().collect();
         for (at, leaf) in full {
@@ -604,6 +663,10 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
                 shell,
                 &view,
             );
+        }
+        // The picture that is asked for now has the new look already.
+        if self.look_within(tree, layout, renderer) && !focus::is_frame(event) {
+            shell.request_redraw();
         }
     }
 
@@ -674,7 +737,7 @@ impl<M> Widget<M, Theme, Renderer> for Page<'_, M> {
 
 impl<'a, M> Page<'a, M> {
     /// Lays the boxes out in a room of `wide` by `high`, where these are given, and else as large as
-    /// they need between `least` and `room`.
+    /// they need between `least` and `room`. With them goes how many columns stand in the grids that tell it.
     #[allow(clippy::too_many_arguments, reason = "the parts of one layout")]
     fn lay(
         &self,
@@ -685,7 +748,7 @@ impl<'a, M> Page<'a, M> {
         room: Size,
         renderer: &Renderer,
         words: &[bool],
-    ) -> Node {
+    ) -> (Node, Vec<usize>) {
         let count = self.cells.len();
         let hints: Vec<Size<Length>> = leaves.iter().map(|leaf| leaf.hint).collect();
         let measure = |at: usize, input: LayoutInput, style: &css::Style| {
@@ -740,6 +803,9 @@ impl<'a, M> Page<'a, M> {
             if !cell.there {
                 continue;
             }
+            if rules.css.display == css::Display::Grid {
+                engine.widest(at);
+            }
             if rules.least.is_some() || rules.most.is_some() {
                 engine.limit(at, rules.least, rules.most);
             }
@@ -790,6 +856,10 @@ impl<'a, M> Page<'a, M> {
             standard::snap(own).max(least.height).min(room.height)
         });
         let laid: Vec<taffy::Layout> = (0..count).map(|at| *engine.layout(at)).collect();
+        let columns = (self.cells.iter().enumerate())
+            .filter(|(_, cell)| cell.counts.is_some())
+            .map(|(at, _)| engine.columns(at))
+            .collect();
 
         let mut corners = vec![Point::ORIGIN; self.cells.len()];
         let mut boxes = Vec::with_capacity(self.cells.len());
@@ -825,10 +895,8 @@ impl<'a, M> Page<'a, M> {
             boxes
                 .push(Node::with_children(bounds.size(), vec![content]).move_to(bounds.position()));
         }
-        Node::with_children(
-            Size::new(standard::snap(wide).min(room.width), height),
-            boxes,
-        )
+        let size = Size::new(standard::snap(wide).min(room.width), height);
+        (Node::with_children(size, boxes), columns)
     }
 }
 
